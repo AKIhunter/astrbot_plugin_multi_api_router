@@ -54,7 +54,11 @@
     "description": "每个上游异常重试次数",
     "type": "int",
     "default": 1,
-    "slider": {"min": 0, "max": 5, "step": 1},
+    "slider": {
+      "min": 0,
+      "max": 5,
+      "step": 1
+    },
     "hint": "首次调用不计入重试次数，0 表示不重试。仅 classify() 判为 retry_then_rotate 的错误（超时、连接、HTTP 408/429/5xx）原地重试；429 优先遵守 Retry-After。"
   },
   "retry_interval_seconds": {
@@ -238,6 +242,22 @@
         "type": "bool",
         "default": true
       },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
       "enable_thinking": {
         "description": "启用思考能力",
         "type": "bool",
@@ -309,6 +329,22 @@
         "description": "支持工具调用",
         "type": "bool",
         "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
       },
       "enable_thinking": {
         "description": "启用思考能力",
@@ -382,6 +418,22 @@
         "type": "bool",
         "default": true
       },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
       "enable_thinking": {
         "description": "启用思考能力",
         "type": "bool",
@@ -453,6 +505,22 @@
         "description": "支持工具调用",
         "type": "bool",
         "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
       },
       "enable_thinking": {
         "description": "启用思考能力",
@@ -526,6 +594,22 @@
         "type": "bool",
         "default": true
       },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
       "enable_thinking": {
         "description": "启用思考能力",
         "type": "bool",
@@ -597,6 +681,22 @@
         "description": "支持工具调用",
         "type": "bool",
         "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
       },
       "enable_thinking": {
         "description": "启用思考能力",
@@ -670,6 +770,22 @@
         "type": "bool",
         "default": true
       },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
       "enable_thinking": {
         "description": "启用思考能力",
         "type": "bool",
@@ -741,6 +857,22 @@
         "description": "支持工具调用",
         "type": "bool",
         "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
       },
       "enable_thinking": {
         "description": "启用思考能力",
@@ -814,6 +946,22 @@
         "type": "bool",
         "default": true
       },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
       "enable_thinking": {
         "description": "启用思考能力",
         "type": "bool",
@@ -885,6 +1033,22 @@
         "description": "支持工具调用",
         "type": "bool",
         "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
       },
       "enable_thinking": {
         "description": "启用思考能力",
@@ -958,6 +1122,22 @@
         "type": "bool",
         "default": true
       },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
       "enable_thinking": {
         "description": "启用思考能力",
         "type": "bool",
@@ -1029,6 +1209,22 @@
         "description": "支持工具调用",
         "type": "bool",
         "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
       },
       "enable_thinking": {
         "description": "启用思考能力",
@@ -1102,6 +1298,22 @@
         "type": "bool",
         "default": true
       },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
       "enable_thinking": {
         "description": "启用思考能力",
         "type": "bool",
@@ -1173,6 +1385,22 @@
         "description": "支持工具调用",
         "type": "bool",
         "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
       },
       "enable_thinking": {
         "description": "启用思考能力",
@@ -1246,6 +1474,22 @@
         "type": "bool",
         "default": true
       },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
       "enable_thinking": {
         "description": "启用思考能力",
         "type": "bool",
@@ -1317,6 +1561,22 @@
         "description": "支持工具调用",
         "type": "bool",
         "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
       },
       "enable_thinking": {
         "description": "启用思考能力",
@@ -1390,6 +1650,22 @@
         "type": "bool",
         "default": true
       },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
       "enable_thinking": {
         "description": "启用思考能力",
         "type": "bool",
@@ -1461,6 +1737,22 @@
         "description": "支持工具调用",
         "type": "bool",
         "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
       },
       "enable_thinking": {
         "description": "启用思考能力",
@@ -1534,6 +1826,22 @@
         "type": "bool",
         "default": true
       },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
       "enable_thinking": {
         "description": "启用思考能力",
         "type": "bool",
@@ -1605,6 +1913,22 @@
         "description": "支持工具调用",
         "type": "bool",
         "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
       },
       "enable_thinking": {
         "description": "启用思考能力",

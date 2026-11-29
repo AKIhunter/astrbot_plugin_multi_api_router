@@ -5,7 +5,7 @@
 ![Banner](.github/img/Banner.png)
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-4.29%2B-50bda3)](https://github.com/AstrBotDevs/AstrBot)
-![Version](https://img.shields.io/badge/Version-1.3.7-e9b949)
+![Version](https://img.shields.io/badge/Version-1.3.8-e9b949)
 [![Stars](https://img.shields.io/github/stars/AKIhunter/astrbot_plugin_multi_api_router?style=flat&color=e9b949)](https://github.com/AKIhunter/astrbot_plugin_multi_api_router/stargazers)
 [![Last Commit](https://img.shields.io/github/last-commit/AKIhunter/astrbot_plugin_multi_api_router)](https://github.com/AKIhunter/astrbot_plugin_multi_api_router/commits/main)
 
@@ -339,12 +339,12 @@ BiliBot / memewiki 裸 `multi_api_router` 绑定会同时回退到绑定前的�
 
 ## 更新日志
 
-当前版本：`v1.3.7`
+当前版本：`v1.3.8`
 
-- 版本标识与页面脚本缓存统一为 1.3.7，功能行为沿用 1.3.6。
-- 忽略 `Retry-After` 中的 NaN、Infinity 与溢出值，避免异常等待时间进入重试调度；有效秒数和 HTTP 日期仍按原策略处理。
-- 保留新增或替换 API Key 的保存修复；获取模型使用当前输入的 Key，未修改的掩码或揭示值沿用服务器密钥。
-- 配置结构和 Provider ID 保持兼容，无需迁移。
+- 新增「文字 / 图像 / 音频」三个能力勾选项，与「工具调用」合为四项，写入 Provider 的 `modalities`；这是「图片发不到模型、提示仅支持文字对话」的根因修复。
+- 多模态改由勾选项推导，不再单独配置；其余 API 类型的输入能力按协议固定并置灰。
+- 手动「检测」在勾选「图像」时附带一张测试图验证读图能力，未勾选只测文字；每小时巡检改为免费的 `GET /models` 探活，不再消耗 token。
+- 配置结构向后兼容，无需迁移；旧配置缺字段时按 API 类型推导能力。
 
 完整版本记录请查看 [CHANGELOG.md](CHANGELOG.md)。
 

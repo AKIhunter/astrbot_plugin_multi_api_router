@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import io
 import inspect
 import json
 import math
 import os
 import re
+import struct
 import time
 import wave
+import zlib
 from collections.abc import AsyncGenerator, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
@@ -114,6 +117,9 @@ MODEL_LIST_ERROR_MESSAGES = {
 }
 DEFAULT_MODEL_LIST_ERROR = "无法获取模型列表，请检查 API Base 和网络连接"
 MAX_MODEL_OPTIONS = 500
+# 读图检测用的提问：图片由 _health_check_image_url() 生成，左半红、右半蓝，
+# 因此回复里必须同时出现红与蓝（或 red/blue）才算真的读到了图。
+IMAGE_PROBE_PROMPT = "这张图片左半边和右半边分别是什么颜色？只回答两个颜色，例如：红色、蓝色。"
 # 控制台接口默认只回显掩码：保留前缀与末 4 位，中间固定 ****。
 # 兼容开关 expose_plain_api_keys（默认关闭）可恢复旧行为。
 API_KEY_MASK = "****"
@@ -142,6 +148,62 @@ AUTO_HEALTH_CHECK_API_TYPES = {
     "rerank",
     "multimodal",
 }
+# 「能力勾选」四项，与 AstrBot provider.modalities 的取值一一对应。
+# 工具调用沿用既有 supports_tools 字段，文字/图像/音频为本版新增的三个布尔字段。
+CAPABILITY_KEYS = ("text", "image", "audio", "tool_use")
+CAPABILITY_LABELS = {
+    "text": "文字",
+    "image": "图像",
+    "audio": "音频",
+    "tool_use": "工具",
+}
+CAPABILITY_CONFIG_FIELDS = {
+    "text": "supports_text",
+    "image": "supports_image",
+    "audio": "supports_audio",
+    "tool_use": "supports_tools",
+}
+# 「多模态」以外的类型由协议本身决定能力，页面只做展示（置灰），不取用户勾选。
+API_TYPE_CAPABILITIES = {
+    "chat": {"text": True, "image": False, "audio": False, "tool_use": True},
+    # 图转文是纯转写协议（OCR / 图像理解），不做工具调用；
+    # 既要读图又要聊天和工具调用的，请用 multimodal。
+    "image_to_text": {"text": True, "image": True, "audio": False, "tool_use": False},
+    "image_generation": {"text": True, "image": False, "audio": False, "tool_use": False},
+    "embedding": {"text": True, "image": False, "audio": False, "tool_use": False},
+    "rerank": {"text": True, "image": False, "audio": False, "tool_use": False},
+    "stt": {"text": False, "image": False, "audio": True, "tool_use": False},
+    "asr": {"text": False, "image": False, "audio": True, "tool_use": False},
+    "tts": {"text": False, "image": False, "audio": True, "tool_use": False},
+}
+# 只有该类型允许用户自由组合能力；其余类型一律按协议推导。
+CAPABILITY_EDITABLE_API_TYPES = {"multimodal"}
+DEFAULT_MULTIMODAL_CAPABILITIES = {
+    "text": True,
+    "image": True,
+    "audio": False,
+    "tool_use": True,
+}
+
+
+def _modalities_of(capabilities: dict | None) -> list[str]:
+    """把四项能力转成 AstrBot 的 provider.modalities。
+
+    顺序固定；绝不返回空数组——核心把 [] 当作「未配置、全支持」，
+    而 null/缺字段又会被判成「不支持任何模态」，两种语义都不可控。
+    """
+    flags = capabilities if isinstance(capabilities, dict) else {}
+    modalities = [key for key in CAPABILITY_KEYS if bool(flags.get(key))]
+    return modalities or ["text"]
+
+
+def _capability_text(capabilities: dict | None) -> str:
+    """能力标签，例如「文字·图像·工具」，用于页面卡片展示。"""
+    flags = capabilities if isinstance(capabilities, dict) else {}
+    labels = [CAPABILITY_LABELS[key] for key in CAPABILITY_KEYS if bool(flags.get(key))]
+    return "·".join(labels)
+
+
 AUTO_BIND_TARGETS = {
     "astrbot_plugin_bilibili_ai_bot": {
         "config_flag": "auto_bind_bilibili",
@@ -177,6 +239,14 @@ class RouterConfigError(RuntimeError):
 
 class BindingRollbackError(RuntimeError):
     """下游恢复失败且回滚也未完成，不能汇报完整回滚成功。"""
+
+
+class HealthProbeMismatch(RuntimeError):
+    """探测请求成功（HTTP 200）但内容不符合预期，例如读图答错颜色。
+
+    这类结果只用于展示，不参与自动跳过：可能是模型能力不足，
+    也可能是中转把图片降级成了占位符，据此冻结上游风险太大。
+    """
 
 
 def _error_status(error: object) -> int | None:
@@ -749,6 +819,34 @@ class MultiApiRouterProvider(Provider):
         return api_type if api_type in API_TYPE_LABELS else "chat"
 
     @staticmethod
+    def _capability_flags(raw: dict) -> dict:
+        """归一化四项能力。
+
+        只有「多模态」的输入能力采用配置里的勾选；其余类型由协议决定，
+        避免旧配置的脏值或前端漏传字段导致语义漂移。
+        工具调用是独立的路由开关，聊天兼容类型始终沿用配置值（默认开）。
+        """
+        source = raw if isinstance(raw, dict) else {}
+        api_type = MultiApiRouterProvider._api_type(source)
+        if api_type in CAPABILITY_EDITABLE_API_TYPES:
+            flags: dict[str, bool] = {}
+            for key in CAPABILITY_KEYS:
+                field = CAPABILITY_CONFIG_FIELDS[key]
+                if field in source:
+                    flags[key] = bool(source.get(field))
+                else:
+                    flags[key] = bool(DEFAULT_MULTIMODAL_CAPABILITIES[key])
+            return flags
+        flags = dict(
+            API_TYPE_CAPABILITIES.get(api_type, API_TYPE_CAPABILITIES["chat"])
+        )
+        if api_type in CHAT_COMPATIBLE_API_TYPES:
+            flags["tool_use"] = bool(source.get("supports_tools", True))
+        else:
+            flags["tool_use"] = False
+        return flags
+
+    @staticmethod
     def _route_enabled(raw: dict) -> bool:
         """兼容旧 enabled 字段；配置完整且无显式开关时默认参与路由。"""
         if not isinstance(raw, dict):
@@ -839,12 +937,13 @@ class MultiApiRouterProvider(Provider):
                 },
                 self.provider_settings,
             )
+            capability_flags = self._capability_flags(raw)
             upstreams.append(
                 UpstreamState(
                     name=name,
                     priority=priority,
-                    # 所有上游默认按「支持工具」处理；个别中转不支持时再由用户在页面取消。
-                    supports_tools=bool(raw.get("supports_tools", True)),
+                    # 工具调用来自「能力勾选」；个别中转不支持时由用户在页面取消。
+                    supports_tools=bool(capability_flags.get("tool_use")),
                     client=client,
                     slot=index,
                     api_type=api_type,
@@ -1537,7 +1636,7 @@ class MultiApiRouterProvider(Provider):
     PLUGIN_NAME,
     "AKIhunter",
     "多个 OpenAI 兼容 API 的优先级路由、异常重试与自动降级 Provider",
-    "1.3.7",
+    "1.3.8",
 )
 class MultiApiRouterPlugin(Star):
     def __init__(self, context: Context, config: dict | None = None):
@@ -1667,6 +1766,7 @@ class MultiApiRouterPlugin(Star):
         display_name: str = "",
         parent_provider_id: str = "",
         provider_source_id: str = "",
+        capabilities: dict | None = None,
     ) -> dict:
         entry = {
             "id": provider_id,
@@ -1677,6 +1777,9 @@ class MultiApiRouterPlugin(Star):
             "display_name": display_name,
             "label": display_name,
             "name": display_name,
+            # 核心按该字段决定是否把图片/音频塞进上下文：missing 或 null 会被
+            # 判成「不支持」，图片会被替换成 [Image] 文本，所以必须显式写全。
+            "modalities": _modalities_of(capabilities),
         }
         if provider_source_id:
             entry["provider_source_id"] = provider_source_id
@@ -1816,6 +1919,8 @@ class MultiApiRouterPlugin(Star):
                     provider_source_id=self._provider_source_id(
                         "多 API 路由（自动）", 0, used_source_ids
                     ),
+                    # 父 Provider 只是路由外壳，本身不做多模态转发。
+                    capabilities={"text": True},
                 )
             )
 
@@ -1845,8 +1950,35 @@ class MultiApiRouterPlugin(Star):
                     self._provider_source_id(
                         self._upstream_provider_label(upstream), upstream.slot, used_source_ids
                     ),
+                    MultiApiRouterProvider._capability_flags(
+                        self.config.get(f"upstream_{upstream.slot}") or {}
+                    ),
                 )
             )
+
+        # 父 Provider 只声明文字会让核心在进入路由之前就把图片换成 [Image]，
+        # 所以它的 modalities 必须取所有上游能力的并集：有任一上游能读图，
+        # 图片就要能活着到达路由层。
+        if router_enabled and entries:
+            union_modalities: list[str] = []
+            for entry in entries[1:]:
+                for modality in entry.get("modalities") or []:
+                    if modality not in union_modalities:
+                        union_modalities.append(modality)
+            if union_modalities:
+                entries[0]["modalities"] = union_modalities
+
+        # 启动自检：宿主只落 WARNING 级日志，这里把实际写入的 modalities 打出来，
+        # 便于排查「图片为什么没发到上游」这类问题。
+        logger.warning(
+            "[MultiApiRouter] provider.modalities 同步 %d 条：%s",
+            len(entries),
+            "、".join(
+                f"{str(entry.get('id') or '').split(':')[-1]}="
+                f"{'/'.join(entry.get('modalities') or [])}"
+                for entry in entries
+            ),
+        )
 
         # 所有实例准备完成后再替换；这段不 await，避免暴露半个注册表。
         for existing in stale_instances:
@@ -1974,12 +2106,19 @@ class MultiApiRouterPlugin(Star):
                 pass
 
     async def _run_auto_check_once(self) -> None:
-        """对已配置（api_base/api_key/model 齐全）的槽位做一次检测并更新状态。"""
+        """对已启用且配置完整的槽位做一次零成本探活并更新状态。
+
+        只探活不看模型回答：定时巡检的职责是"接口是否正常"，不产生任何计费。
+        未启用路由的槽位不参与巡检，避免为不参与自动分配的槽位白白打请求。
+        """
+        checked = 0
         for slot in self._render_slots():
             raw = self.config.get(f"upstream_{slot}") or {}
             if not isinstance(raw, dict):
                 continue
             if MultiApiRouterProvider._api_type(raw) not in AUTO_HEALTH_CHECK_API_TYPES:
+                continue
+            if not MultiApiRouterProvider._route_enabled(raw):
                 continue
             if not (
                 str(raw.get("api_base") or "").strip()
@@ -1990,9 +2129,10 @@ class MultiApiRouterPlugin(Star):
             if slot in self._health_inflight:
                 continue
             try:
-                result = await self._check_upstream_slot(slot)
+                result = await self._check_upstream_slot(slot, liveness=True)
             except Exception:
                 continue
+            checked += 1
             if not result.get("ok"):
                 logger.warning(
                     "[MultiApiRouter] 自动检测异常：上游 #%d（%s）状态「%s」。",
@@ -2000,6 +2140,10 @@ class MultiApiRouterPlugin(Star):
                     str(raw.get("name") or f"Upstream {slot}"),
                     result.get("status"),
                 )
+        logger.warning(
+            "[MultiApiRouter] 免费巡检完成：%d 个已启用槽位（GET /models，零计费）。",
+            checked,
+        )
 
     @staticmethod
     def _get_path(config: dict, path: tuple[str, ...]) -> Any:
@@ -2561,6 +2705,7 @@ class MultiApiRouterPlugin(Star):
             and str(raw.get("api_key") or "").strip()
             and str(raw.get("model") or "").strip()
         )
+        capabilities = MultiApiRouterProvider._capability_flags(raw)
         return {
             "slot": slot,
             "route_enabled": MultiApiRouterProvider._chat_route_enabled(raw),
@@ -2582,7 +2727,13 @@ class MultiApiRouterPlugin(Star):
             "priority": self.router._bounded_int(
                 raw.get("priority"), slot * 10, -10000, 10000
             ) if self.router else slot * 10,
-            "supports_tools": bool(raw.get("supports_tools", True)),
+            "supports_tools": bool(capabilities.get("tool_use")),
+            "supports_text": bool(capabilities.get("text")),
+            "supports_image": bool(capabilities.get("image")),
+            "supports_audio": bool(capabilities.get("audio")),
+            "capabilities": capabilities,
+            "capability_label": _capability_text(capabilities),
+            "modalities": _modalities_of(capabilities),
             "enable_thinking": MultiApiRouterProvider._enable_thinking_value(raw),
             "checking": slot in self._health_inflight,
             "provider_id": self._pinned_provider_id(slot),
@@ -2601,19 +2752,89 @@ class MultiApiRouterPlugin(Star):
             audio.writeframes(b"\x00\x00" * 1600)
         return buffer.getvalue()
 
+    _HEALTH_IMAGE_URL: str | None = None
+
+    @classmethod
+    def _health_check_image_url(cls) -> str:
+        """生成 512×512（左半红、右半蓝）的 PNG data URL，供读图检测使用。
+
+        用足够尺寸的纯色块而不是 1×1 单像素：部分中转会把极小图判为无效图，
+        测出来的是校验规则而不是模型能力。纯 Python 写 PNG 约 2KB，不引入 Pillow。
+        """
+        if cls._HEALTH_IMAGE_URL:
+            return cls._HEALTH_IMAGE_URL
+
+        width = height = 512
+        left = bytes((211, 47, 47))
+        right = bytes((25, 118, 210))
+        row = b"".join(left if x < width // 2 else right for x in range(width))
+        raw = (b"\x00" + row) * height
+
+        def chunk(tag: bytes, data: bytes) -> bytes:
+            crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+            return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
+
+        png = (
+            b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9))
+            + chunk(b"IEND", b"")
+        )
+        cls._HEALTH_IMAGE_URL = (
+            "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+        )
+        return cls._HEALTH_IMAGE_URL
+
     async def _execute_typed_probe(
         self,
         client: AsyncOpenAI,
         *,
         api_type: str,
         model: str,
+        with_image: bool = False,
     ) -> tuple[bool, str]:
-        """按 API 分类调用对应协议，防止把非聊天接口伪装成 Chat Completions。"""
+        """按 API 分类调用对应协议，防止把非聊天接口伪装成 Chat Completions。
+
+        `with_image` 只对聊天兼容类型生效：勾了「图像」能力时额外发一张测试图，
+        验证模型确实能读图；没勾就只测文字，省掉图像请求的耗时与费用。
+        """
         if api_type in {"chat", "image_to_text", "multimodal"}:
+            if with_image:
+                protocol = f"Chat Completions（读图检测·{API_TYPE_LABELS[api_type]}）"
+                response = await client.chat.completions.create(
+                    model=model,
+                    messages=[
+                        {
+                            "role": "user",
+                            "content": [
+                                {"type": "text", "text": IMAGE_PROBE_PROMPT},
+                                {
+                                    "type": "image_url",
+                                    "image_url": {
+                                        "url": self._health_check_image_url()
+                                    },
+                                },
+                            ],
+                        }
+                    ],
+                    max_tokens=256,
+                    temperature=0,
+                )
+                text = ""
+                if response.choices:
+                    text = str(response.choices[0].message.content or "").strip()
+                if not text:
+                    return False, protocol
+                lowered = text.lower()
+                seen_red = "红" in text or "red" in lowered
+                seen_blue = "蓝" in text or "blue" in lowered
+                if not (seen_red and seen_blue):
+                    raise HealthProbeMismatch(
+                        f"读图检测未通过：模型未读出左红右蓝（回复「{text[:24]}」）"
+                    )
+                return True, protocol
             protocol = "Chat Completions"
             if api_type in {"image_to_text", "multimodal"}:
-                # 健康检查只验证端点与模型可用性。部分兼容服务拒绝 data URL，
-                # 用内嵌图片会把可用的视觉模型误判为故障。
                 protocol = f"Chat Completions（{API_TYPE_LABELS[api_type]}）"
             response = await client.chat.completions.create(
                 model=model,
@@ -2704,6 +2925,14 @@ class MultiApiRouterPlugin(Star):
         # 生图响应常超过聊天探针的 15 秒；只延长手动生图检测的等待时间。
         if api_type == "image_generation":
             timeout = max(timeout, 60)
+        # 勾了「图像」才做读图检测：没勾就只测文字，省掉图像请求的耗时与费用。
+        with_image = (
+            api_type in {"chat", "image_to_text", "multimodal"}
+            and bool(MultiApiRouterProvider._capability_flags(raw).get("image"))
+        )
+        if with_image:
+            # 传图给模型再等回答，实测比纯文本探针慢（最慢约 7s），放宽到 30s。
+            timeout = max(timeout, 30)
         started = time.monotonic()
         client = AsyncOpenAI(
             api_key=api_key,
@@ -2717,6 +2946,7 @@ class MultiApiRouterPlugin(Star):
                     client,
                     api_type=api_type,
                     model=model,
+                    with_image=with_image,
                 ),
                 timeout=timeout + 1,
             )
@@ -2751,6 +2981,22 @@ class MultiApiRouterPlugin(Star):
                 "api_type": api_type,
                 "protocol": protocol,
             }
+        except HealthProbeMismatch as exc:
+            # 端点通、模型也回了话，只是没读出图里的颜色：不冻结上游，只提示。
+            latency_ms = int((time.monotonic() - started) * 1000)
+            logger.warning("[MultiApiRouter] 读图检测未通过：%s，%s", name, exc)
+            return {
+                "ok": False,
+                "checked_at": int(time.time()),
+                "latency_ms": latency_ms,
+                "status": "读图检测未通过",
+                "http_status": 200,
+                "error_type": "ProbeMismatch",
+                "category": "probe_mismatch",
+                "disposition": DISPOSITION_IGNORE,
+                "api_type": api_type,
+                "protocol": f"Chat Completions（读图检测·{API_TYPE_LABELS[api_type]}）",
+            }
         except Exception as exc:
             latency_ms = int((time.monotonic() - started) * 1000)
             category, disposition = classify(exc)
@@ -2781,13 +3027,110 @@ class MultiApiRouterPlugin(Star):
         finally:
             await client.close()
 
+    async def _probe_liveness(self, slot: int) -> dict:
+        """零成本探活：只请求 GET /models，不消耗任何 token。
+
+        定时巡检走这里，避免每小时对每个上游真打一次 Chat Completions。
+        代价：它只能证明「端点可达、密钥可读、网络通」，无法证明「额度够、
+        模型能答」——这两项留给手动检测与人工判断。
+        """
+        raw = self.config.get(f"upstream_{slot}") or {}
+        if not isinstance(raw, dict):
+            raw = {}
+        name = str(raw.get("name") or f"Upstream {slot}")
+        api_base = str(raw.get("api_base") or "").strip().rstrip("/")
+        api_key = str(raw.get("api_key") or "").strip()
+        model = str(raw.get("model") or "").strip()
+        api_type = MultiApiRouterProvider._api_type(raw)
+        if not api_base or not api_key or not model:
+            return {
+                "ok": False,
+                "checked_at": int(time.time()),
+                "latency_ms": 0,
+                "status": "配置不完整",
+                "http_status": None,
+                "error_type": "ConfigurationError",
+                "category": CATEGORY_CONFIG,
+                "disposition": DISPOSITION_FAIL,
+                "api_type": api_type,
+                "protocol": "",
+            }
+
+        timeout = MultiApiRouterProvider._bounded_int(
+            self.config.get("health_check_timeout_seconds"), 15, 5, 60
+        )
+        started = time.monotonic()
+        client = AsyncOpenAI(
+            api_key=api_key,
+            base_url=api_base,
+            timeout=timeout,
+            max_retries=0,
+        )
+        protocol = "GET /models（不计费）"
+        try:
+            await asyncio.wait_for(client.models.list(), timeout=timeout + 1)
+            latency_ms = int((time.monotonic() - started) * 1000)
+            return {
+                "ok": True,
+                "checked_at": int(time.time()),
+                "latency_ms": latency_ms,
+                "status": "正常",
+                "http_status": 200,
+                "error_type": None,
+                "category": None,
+                "disposition": None,
+                "api_type": api_type,
+                "protocol": protocol,
+            }
+        except Exception as exc:
+            latency_ms = int((time.monotonic() - started) * 1000)
+            category, disposition = classify(exc)
+            status_code = _error_status(exc)
+            # 部分中转不实现 /models。404/405/501 只说明「无法用免费方式探活」，
+            # 不能据此判定上游故障，否则会把可用上游冻结（disposition 置为不拦截）。
+            if status_code in {404, 405, 501}:
+                return {
+                    "ok": False,
+                    "checked_at": int(time.time()),
+                    "latency_ms": latency_ms,
+                    "status": "未提供 /models（未判定）",
+                    "http_status": status_code,
+                    "error_type": type(exc).__name__,
+                    "category": category,
+                    "disposition": DISPOSITION_IGNORE,
+                    "api_type": api_type,
+                    "protocol": protocol,
+                }
+            logger.warning(
+                "[MultiApiRouter] 免费探活失败：%s，%s%s；分类 %s/%s。",
+                name,
+                type(exc).__name__,
+                f" HTTP {status_code}" if status_code else "",
+                category,
+                disposition,
+            )
+            return {
+                "ok": False,
+                "checked_at": int(time.time()),
+                "latency_ms": latency_ms,
+                "status": HEALTH_STATUS_LABELS.get(category, "连接或请求失败"),
+                "http_status": status_code,
+                "error_type": type(exc).__name__,
+                "category": category,
+                "disposition": disposition,
+                "api_type": api_type,
+                "protocol": protocol,
+            }
+        finally:
+            await client.close()
+
     def _record_health_success(self, slot: int, result: dict) -> None:
         """真实调用成功时覆盖该槽位健康结果，立即解除自动路由的健康跳过。"""
         if 1 <= slot <= MAX_UPSTREAMS:
             # 与 _check_upstream_slot 保持一致：写入都在事件循环内完成，不另加锁。
             self._health_results[slot] = result
 
-    async def _check_upstream_slot(self, slot: int) -> dict:
+    async def _check_upstream_slot(self, slot: int, *, liveness: bool = False) -> dict:
         if slot < 1 or slot > MAX_UPSTREAMS:
             raise ValueError(f"上游编号必须在 1 到 {MAX_UPSTREAMS} 之间。")
         if slot in self._health_inflight:
@@ -2795,7 +3138,11 @@ class MultiApiRouterPlugin(Star):
         self._health_inflight.add(slot)
         try:
             async with self._health_semaphore:
-                result = await self._probe_upstream(slot)
+                # 定时巡检只要"接口是否正常"，用零成本的 GET /models；
+                # 手动检测仍走真实请求，能顺带验证模型确实会回答。
+                result = await (
+                    self._probe_liveness(slot) if liveness else self._probe_upstream(slot)
+                )
                 self._health_results[slot] = result
                 return result
         finally:
@@ -3014,6 +3361,7 @@ class MultiApiRouterPlugin(Star):
         api_key = str(raw.get("api_key") or "").strip()
         model = str(raw.get("model") or "").strip()
         api_key_masked = self._mask_api_key(api_key)
+        capabilities = MultiApiRouterProvider._capability_flags(raw)
         return {
             "slot": slot,
             "route_enabled": MultiApiRouterProvider._chat_route_enabled(raw),
@@ -3037,7 +3385,13 @@ class MultiApiRouterPlugin(Star):
                 in CHAT_COMPATIBLE_API_TYPES
             ),
             "priority": int(raw.get("priority", slot * 10)),
-            "supports_tools": bool(raw.get("supports_tools", True)),
+            "supports_tools": bool(capabilities.get("tool_use")),
+            "supports_text": bool(capabilities.get("text")),
+            "supports_image": bool(capabilities.get("image")),
+            "supports_audio": bool(capabilities.get("audio")),
+            "capabilities": capabilities,
+            "capability_label": _capability_text(capabilities),
+            "modalities": _modalities_of(capabilities),
             "enable_thinking": MultiApiRouterProvider._enable_thinking_value(raw),
             "provider_id": self._pinned_provider_id(slot),
             "provider_label": str(raw.get("name") or model or f"上游 {slot}"),
@@ -3302,6 +3656,8 @@ class MultiApiRouterPlugin(Star):
             "route_enabled", "enabled", "api_type",
             "name", "api_base", "api_key", "model",
             "priority", "supports_tools", "enable_thinking", "extra_body",
+            # 「能力勾选」新增三项；工具调用沿用既有的 supports_tools。
+            "supports_text", "supports_image", "supports_audio",
         }
         unknown = set(raw) - allowed
         if unknown:
@@ -3343,8 +3699,17 @@ class MultiApiRouterPlugin(Star):
         if api_type not in CHAT_COMPATIBLE_API_TYPES:
             route_enabled = False
         priority = self._bounded_priority(raw.get("priority"), slot * 10)
-        # 默认开启工具调用；只有用户明确取消时才保存为 False。
-        supports_tools = bool(raw.get("supports_tools", True))
+        # 「能力勾选」：多模态按勾选项落盘；其余类型按协议归一化，
+        # 避免旧页面或旧客户端写入与类型矛盾的能力组合。
+        capabilities = MultiApiRouterProvider._capability_flags(raw)
+        if api_type in CAPABILITY_EDITABLE_API_TYPES and not (
+            capabilities["text"] or capabilities["image"] or capabilities["audio"]
+        ):
+            raise ValueError(
+                f"上游 {slot} 的多模态至少需要勾选 文字 / 图像 / 音频 之一"
+            )
+        # 工具调用来自能力归一化结果；聊天兼容类型默认开启。
+        supports_tools = bool(capabilities.get("tool_use"))
         if "enable_thinking" in raw:
             enable_thinking = bool(raw.get("enable_thinking", False))
         else:
@@ -3374,6 +3739,9 @@ class MultiApiRouterPlugin(Star):
             "model": model,
             "priority": priority,
             "supports_tools": supports_tools,
+            "supports_text": bool(capabilities.get("text")),
+            "supports_image": bool(capabilities.get("image")),
+            "supports_audio": bool(capabilities.get("audio")),
             "enable_thinking": enable_thinking,
         }
         if extra_body is not None:

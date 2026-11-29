@@ -250,6 +250,16 @@ main {
   font: 11px ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+/* 帮助手册里引用真实提示词原文，与正文区分开。 */
+.help-list .help-quote {
+  padding: 7px 10px;
+  border-left: 3px solid var(--accent);
+  background: var(--bg);
+  color: var(--text);
+  font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+}
+
 .capability-table-wrap {
   width: 100%;
   min-width: 0;
@@ -595,6 +605,31 @@ main {
   width: 16px;
   height: 16px;
   accent-color: var(--accent);
+}
+
+/* 能力勾选：非「多模态」类型由协议固定，置灰但保留可读性 */
+.cap-option input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cap-option:has(input:disabled) {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+/* 折叠头的输入模态标签，颜色区别于协议类型标签 */
+.capability-tag {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
+  color: var(--accent);
+}
+
+.capability-tag:empty {
+  display: none;
+}
+
+.capability-hint {
+  margin: 0 0 10px;
 }
 
 /* 详情区健康状态 + 检测按钮 */

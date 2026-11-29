@@ -27,6 +27,63 @@ const API_TYPE_LABELS = {
   multimodal: "多模态",
 };
 const CHAT_COMPATIBLE_TYPES = new Set(["chat", "image_to_text", "multimodal"]);
+// 「能力勾选」四项，与后端 CAPABILITY_KEYS 一一对应；工具调用沿用 supports_tools。
+const CAPABILITY_KEYS = ["text", "image", "audio", "tool_use"];
+const CAPABILITY_LABELS = {
+  text: "文字",
+  image: "图像",
+  audio: "音频",
+  tool_use: "工具",
+};
+// 只有「多模态」允许自由组合输入能力；其余类型按协议推导，页面只做展示。
+const API_TYPE_CAPABILITIES = {
+  chat: { text: true, image: false, audio: false, tool_use: true },
+  // 图转文是纯转写（OCR / 图像理解），不带工具；图文+工具请用多模态。
+  image_to_text: { text: true, image: true, audio: false, tool_use: false },
+  image_generation: { text: true, image: false, audio: false, tool_use: false },
+  embedding: { text: true, image: false, audio: false, tool_use: false },
+  rerank: { text: true, image: false, audio: false, tool_use: false },
+  stt: { text: false, image: false, audio: true, tool_use: false },
+  asr: { text: false, image: false, audio: true, tool_use: false },
+  tts: { text: false, image: false, audio: true, tool_use: false },
+};
+const DEFAULT_MULTIMODAL_CAPABILITIES = {
+  text: true,
+  image: true,
+  audio: false,
+  tool_use: true,
+};
+const CAPABILITY_EDITABLE_TYPES = new Set(["multimodal"]);
+const CAPABILITY_SELECTORS = {
+  text: ".capability-text",
+  image: ".capability-image",
+  audio: ".capability-audio",
+  tool_use: ".tools",
+};
+
+function capabilityOf(apiType) {
+  if (CAPABILITY_EDITABLE_TYPES.has(apiType)) {
+    return { ...DEFAULT_MULTIMODAL_CAPABILITIES };
+  }
+  return { ...(API_TYPE_CAPABILITIES[apiType] || API_TYPE_CAPABILITIES.chat) };
+}
+
+function readCapabilities(scope) {
+  const flags = {};
+  CAPABILITY_KEYS.forEach((key) => {
+    const input = scope.querySelector(CAPABILITY_SELECTORS[key]);
+    flags[key] = Boolean(input && input.checked);
+  });
+  return flags;
+}
+
+function capabilityLabel(flags) {
+  // 工具调用在卡片头部已有独立标签，这里只展示输入模态。
+  if (!flags) return "";
+  return CAPABILITY_KEYS.filter((key) => key !== "tool_use" && flags[key])
+    .map((key) => CAPABILITY_LABELS[key])
+    .join("·");
+}
 
 // 页面只保留需要经常改的策略项；并发和输出预算等仍在 AstrBot 插件配置里。
 const GLOBAL_FIELDS = [
@@ -115,6 +172,8 @@ function formatTime(timestamp) {
 
 function healthClass(health) {
   if (!health) return "unknown";
+  // 上游未提供 /models 时无法零成本探活：这是"未判定"，不是"故障"。
+  if (health.disposition === "not_an_error") return "unknown";
   return health.ok ? "healthy" : "failed";
 }
 
@@ -196,7 +255,11 @@ function syncStateFromForm() {
     }
     item.model = article.querySelector(".model").value.trim();
     item.priority = (index + 1) * 10;
-    item.supports_tools = article.querySelector(".tools").checked;
+    item.capabilities = readCapabilities(article);
+    item.supports_tools = item.capabilities.tool_use;
+    item.supports_text = item.capabilities.text;
+    item.supports_image = item.capabilities.image;
+    item.supports_audio = item.capabilities.audio;
     item.enable_thinking = article.querySelector(".thinking").checked;
     item.configured = Boolean(item.api_base && item.api_key && item.model);
   });
@@ -374,6 +437,7 @@ function render() {
       thinkingTag.textContent = "直出";
     }
     const typeTag = fragment.querySelector(".type-tag");
+    const capabilityTag = fragment.querySelector(".capability-tag");
 
     const badge = fragment.querySelector(".state-badge");
     const updateEnabledBadge = () => {
@@ -401,7 +465,11 @@ function render() {
 
     const headHealth = fragment.querySelector(".head-health");
     if (health) {
-      headHealth.textContent = health.ok ? "正常" : health.status;
+      headHealth.textContent = health.ok
+        ? "正常"
+        : health.disposition === "not_an_error"
+          ? "未判定"
+          : health.status;
     } else {
       headHealth.textContent = "未检测";
     }
@@ -477,10 +545,16 @@ function render() {
     modelOptions.id = modelListId;
     modelInput.setAttribute("list", modelListId);
     modelInput.value = escapeText(upstream.model);
-    fragment.querySelector(".tools").checked = Boolean(upstream.supports_tools);
     fragment.querySelector(".thinking").checked = Boolean(upstream.enable_thinking);
     const apiTypeSelect = fragment.querySelector(".api-type");
     apiTypeSelect.value = upstream.api_type || "chat";
+    // 服务端未回传 capabilities 时按类型推导，保证旧接口也能渲染。
+    const initialCapabilities = upstream.capabilities
+      || capabilityOf(apiTypeSelect.value);
+    CAPABILITY_KEYS.forEach((key) => {
+      const input = fragment.querySelector(CAPABILITY_SELECTORS[key]);
+      if (input) input.checked = Boolean(initialCapabilities[key]);
+    });
     const pinnedHint = fragment.querySelector(".pinned-hint");
     const applyTypeUi = () => {
       const apiType = apiTypeSelect.value;
@@ -496,6 +570,22 @@ function render() {
       article.querySelectorAll(".chat-option").forEach((control) => {
         control.hidden = !chatCompatible;
       });
+      // 输入模态：只有「多模态」可自由勾选，其余类型按协议自动置位并置灰。
+      const editable = CAPABILITY_EDITABLE_TYPES.has(apiType);
+      if (!editable) {
+        const derived = capabilityOf(apiType);
+        ["text", "image", "audio"].forEach((key) => {
+          const input = article.querySelector(CAPABILITY_SELECTORS[key]);
+          if (input) input.checked = Boolean(derived[key]);
+        });
+      }
+      ["text", "image", "audio"].forEach((key) => {
+        const input = article.querySelector(CAPABILITY_SELECTORS[key]);
+        if (input) input.disabled = !editable;
+      });
+      const flags = readCapabilities(article);
+      capabilityTag.hidden = !chatCompatible;
+      capabilityTag.textContent = capabilityLabel(flags);
       pinnedHint.textContent = chatCompatible && upstream.provider_label
         ? `可直接指定「${upstream.provider_label}」；关闭“启用路由”不影响直连`
         : `按 ${API_TYPE_LABELS[apiType] || apiType} 协议检测，不会进入聊天 Provider`;
@@ -507,11 +597,20 @@ function render() {
       upstream.route_enabled = enabledInput.checked;
       upstream.enabled = upstream.route_enabled;
       applyTypeUi();
+      upstream.capabilities = readCapabilities(article);
       updateEnabledBadge();
       updateSummary();
       markDirty();
     });
     applyTypeUi();
+    ["text", "image", "audio"].forEach((key) => {
+      const input = fragment.querySelector(CAPABILITY_SELECTORS[key]);
+      if (!input) return;
+      input.addEventListener("change", () => {
+        upstream.capabilities = readCapabilities(article);
+        capabilityTag.textContent = capabilityLabel(upstream.capabilities);
+      });
+    });
 
     fetchModelsButton.addEventListener("click", async () => {
       const apiBase = article.querySelector(".api-base").value.trim();
@@ -700,6 +799,7 @@ function addUpstream() {
     reusable.enabled = true;
     reusable.api_type = "chat";
     reusable.supports_tools = true;
+    reusable.capabilities = capabilityOf("chat");
     reusable.enable_thinking = false;
     reusable.priority = nextPriority();
     addedSlots.add(reusable.slot);
@@ -740,6 +840,7 @@ function addUpstream() {
     priority: nextPriority(),
     // 新上游默认勾选「支持工具调用」。
     supports_tools: true,
+    capabilities: capabilityOf("chat"),
     enable_thinking: false,
     health: null,
     provider_id: "",
@@ -822,6 +923,7 @@ function collectPayload() {
     const keyValue = article.querySelector(".api-key").value.trim();
     // 只有服务器返回的掩码或未改动的揭示值才可省略 api_key。
     const keyUnchanged = canReuseSavedApiKey(keyValue, stateItem);
+    const capabilityFlags = readCapabilities(article);
     const payloadItem = {
       route_enabled: article.querySelector(".upstream-enabled").checked,
       api_type: article.querySelector(".api-type").value,
@@ -830,7 +932,10 @@ function collectPayload() {
       model: article.querySelector(".model").value.trim(),
       // 页面不再暴露数字优先级，按可见列表拖拽顺序自动写入。
       priority: (order + 1) * 10,
-      supports_tools: article.querySelector(".tools").checked,
+      supports_tools: capabilityFlags.tool_use,
+      supports_text: capabilityFlags.text,
+      supports_image: capabilityFlags.image,
+      supports_audio: capabilityFlags.audio,
       enable_thinking: article.querySelector(".thinking").checked,
     };
     if (!keyUnchanged) payloadItem.api_key = keyValue;
