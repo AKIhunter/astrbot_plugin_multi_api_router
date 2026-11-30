@@ -1,3 +1,10 @@
+import {
+  HEALTH_REFRESH_INTERVAL_MS,
+  createVisibilityPoller,
+  healthView,
+  mergeHealthResults,
+} from "./health_refresh.js?v=20261130-health-final";
+
 const bridge = window.AstrBotPluginView || window.AstrBotPluginPage;
 
 const list = document.querySelector("#upstream-list");
@@ -7,6 +14,7 @@ const toastElement = document.querySelector("#toast");
 const saveBar = document.querySelector("#save-bar");
 const helpOverlay = document.querySelector("#help-overlay");
 let state = { upstreams: [], global: {}, strategy: {} };
+let healthMutationVersion = 0;
 let dirty = false;
 let pendingDelete = new Set();
 // 页面只展示「已启用 / 配置完整 / 本次新加」的上游，隐藏历史遗留的空槽位。
@@ -170,11 +178,41 @@ function formatTime(timestamp) {
   return new Date(timestamp * 1000).toLocaleString("zh-CN", { hour12: false });
 }
 
-function healthClass(health) {
-  if (!health) return "unknown";
-  // 上游未提供 /models 时无法零成本探活：这是"未判定"，不是"故障"。
-  if (health.disposition === "not_an_error") return "unknown";
-  return health.ok ? "healthy" : "failed";
+const DEFAULT_HEALTH_DETAIL = "临时异常不冻结接口；自动路由仅跳过已确认的认证、路径或额度错误";
+
+function healthDetailText(health) {
+  if (!health) return "";
+  return [
+    `${health.latency_ms}ms`,
+    health.http_status ? `HTTP ${health.http_status}` : "",
+    health.protocol || "",
+    formatTime(health.checked_at),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function applyHealthToArticle(article, upstream) {
+  const health = upstream.health;
+  const view = healthView(health);
+  article.classList.remove("healthy", "failed", "unknown");
+  article.classList.add(view.state);
+
+  const pill = article.querySelector(".health-pill");
+  if (pill) {
+    pill.title = view.title;
+    pill.setAttribute(
+      "aria-label",
+      `健康状态：${view.label}${health?.status ? `，${health.status}` : ""}`,
+    );
+  }
+  const headHealth = article.querySelector(".head-health");
+  if (headHealth) headHealth.textContent = view.label;
+
+  const status = article.querySelector(".health-status");
+  if (status) status.textContent = health ? health.status : "未检测";
+  const detail = article.querySelector(".health-detail");
+  if (detail) detail.textContent = health ? healthDetailText(health) : DEFAULT_HEALTH_DETAIL;
 }
 
 function visibleUpstreams() {
@@ -406,11 +444,9 @@ function render() {
   for (const upstream of ordered) {
     const fragment = template.content.cloneNode(true);
     const article = fragment.querySelector(".upstream");
-    const health = upstream.health;
-    const healthState = healthClass(health);
 
     article.dataset.slot = upstream.slot;
-    article.classList.add(healthState);
+    applyHealthToArticle(article, upstream);
 
     // 折叠头部摘要
     const toggle = fragment.querySelector(".upstream-toggle");
@@ -462,17 +498,6 @@ function render() {
       }
     };
     updateEnabledBadge();
-
-    const headHealth = fragment.querySelector(".head-health");
-    if (health) {
-      headHealth.textContent = health.ok
-        ? "正常"
-        : health.disposition === "not_an_error"
-          ? "未判定"
-          : health.status;
-    } else {
-      headHealth.textContent = "未检测";
-    }
 
     // 删除按钮常显（改动需点「保存全部」才生效）。
     const head = fragment.querySelector(".upstream-head");
@@ -657,20 +682,6 @@ function render() {
       }
     });
 
-    const status = fragment.querySelector(".health-status");
-    const detail = fragment.querySelector(".health-detail");
-    if (health) {
-      status.textContent = health.status;
-      detail.textContent = [
-        `${health.latency_ms}ms`,
-        health.http_status ? `HTTP ${health.http_status}` : "",
-        health.protocol || "",
-        formatTime(health.checked_at),
-      ]
-        .filter(Boolean)
-        .join(" · ");
-    }
-
     // 只保留头部一个检测按钮，避免重复操作入口。
     const inlineButton = fragment.querySelector(".check-button-inline");
     inlineButton.disabled = upstream.checking;
@@ -744,6 +755,7 @@ function render() {
 
 async function load() {
   try {
+    healthMutationVersion += 1;
     state = await bridge.apiGet("upstreams/config");
     pendingDelete.clear();
     addedSlots.clear();
@@ -756,6 +768,22 @@ async function load() {
   }
 }
 
+async function refreshHealthSnapshot() {
+  // 只合并 health 字段，不覆盖正在编辑的字段或手动检测结果。
+  const versionAtStart = healthMutationVersion;
+  const snapshot = await bridge.apiGet("upstreams");
+  // 请求期间发生过手动检测或整页重载：丢弃这轮旧快照，等下一轮。
+  if (versionAtStart !== healthMutationVersion) return;
+  mergeHealthResults(state.upstreams, snapshot.upstreams);
+  list.querySelectorAll(".upstream").forEach((article) => {
+    const item = state.upstreams.find(
+      (entry) => Number(entry.slot) === Number(article.dataset.slot),
+    );
+    if (item) applyHealthToArticle(article, item);
+  });
+  updateSummary();
+}
+
 async function checkUpstream(slot, ...buttons) {
   buttons.forEach((b) => { b.disabled = true; b.textContent = "检测中"; });
   try {
@@ -766,6 +794,7 @@ async function checkUpstream(slot, ...buttons) {
     if (index >= 0) {
       state.upstreams[index].health = response.result;
     }
+    healthMutationVersion += 1;
     render();
     showToast(
       response.result.ok
@@ -1054,4 +1083,16 @@ document.addEventListener("focusin", (event) => {
     captureOperationSnapshot();
   }
 });
-load();
+
+// 页面可见时每 30 秒拉一次健康状态；切到后台暂停，回来立即刷新一次。
+const healthPoller = createVisibilityPoller({
+  documentRef: document,
+  refresh: refreshHealthSnapshot,
+  intervalMs: HEALTH_REFRESH_INTERVAL_MS,
+  onError: (error) => {
+    // 自动刷新失败不打扰用户，保留上一轮颜色，等下一轮重试。
+    console.debug("[MultiApiRouter] 健康状态自动刷新失败", error);
+  },
+});
+document.addEventListener("visibilitychange", healthPoller.onVisibilityChange);
+load().finally(() => healthPoller.start());

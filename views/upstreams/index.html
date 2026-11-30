@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>模型 API 上游配置与检测</title>
-    <link rel="stylesheet" href="./style.css?v=20261130" />
+    <link rel="stylesheet" href="./style.css?v=20261130-health-final" />
   </head>
   <body>
     <header class="topbar">
@@ -55,6 +55,10 @@
             <span></span><span></span><span></span>
           </button>
           <button type="button" class="upstream-toggle" aria-expanded="false">
+            <span class="health-pill" title="未检测">
+              <span class="health-dot" aria-hidden="true"></span>
+              <span class="head-health">未检测</span>
+            </span>
             <span class="slot"></span>
             <span class="upstream-name"></span>
             <span class="tag type-tag"></span>
@@ -62,8 +66,6 @@
             <span class="tag tool-tag">工具</span>
             <span class="tag thinking-tag">直出</span>
             <span class="badge state-badge"></span>
-            <span class="health-dot"></span>
-            <span class="head-health"></span>
             <span class="chevron" aria-hidden="true">▾</span>
           </button>
           <button class="button check-button-inline" type="button">检测</button>
@@ -142,7 +144,7 @@
             <div class="health-result">
               <span class="health-dot"></span>
               <div>
-                <strong class="health-status">尚未检测</strong>
+                <strong class="health-status">未检测</strong>
                 <span class="health-detail">临时异常不冻结接口；自动路由仅跳过已确认的认证、路径或额度错误</span>
               </div>
             </div>
@@ -229,6 +231,10 @@
             <p>巡检结果为「配置不完整」的槽位会被跳过；取消勾选「启用路由」后，该槽位不再参与巡检（仍可被其他插件按编号直接指定）。</p>
           </section>
           <section>
+            <h3>页面自动刷新</h3>
+            <p>页面可见时每 30 秒读取一次插件缓存的健康结果；切到后台暂停，回到前台立即刷新。自动刷新只合并健康状态，不会覆盖手动「检测」刚写入的结果。</p>
+          </section>
+          <section>
             <h3>模型输入输出能力参考</h3>
             <p>下表按协议类型说明常见能力。实际能力以服务商文档和检测结果为准；“多模态”通常表示能理解图片，不等于能生成图片。</p>
             <div class="capability-table-wrap">
@@ -283,6 +289,6 @@
     </div>
 
     <div class="toast" id="toast" hidden></div>
-    <script type="module" src="./app.js?v=1.4.2"></script>
+    <script type="module" src="./app.js?v=1.4.6-health-final"></script>
   </body>
 </html>

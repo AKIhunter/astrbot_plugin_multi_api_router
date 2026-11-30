@@ -5,7 +5,7 @@
 ![Banner](.github/img/Banner.png)
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-4.29%2B-50bda3)](https://github.com/AstrBotDevs/AstrBot)
-![Version](https://img.shields.io/badge/Version-1.3.8-e9b949)
+![Version](https://img.shields.io/badge/Version-1.3.9-e9b949)
 [![Stars](https://img.shields.io/github/stars/AKIhunter/astrbot_plugin_multi_api_router?style=flat&color=e9b949)](https://github.com/AKIhunter/astrbot_plugin_multi_api_router/stargazers)
 [![Last Commit](https://img.shields.io/github/last-commit/AKIhunter/astrbot_plugin_multi_api_router)](https://github.com/AKIhunter/astrbot_plugin_multi_api_router/commits/main)
 
@@ -339,12 +339,12 @@ BiliBot / memewiki 裸 `multi_api_router` 绑定会同时回退到绑定前的�
 
 ## 更新日志
 
-当前版本：`v1.3.8`
+当前版本：`v1.3.9`
 
-- 新增「文字 / 图像 / 音频」三个能力勾选项，与「工具调用」合为四项，写入 Provider 的 `modalities`；这是「图片发不到模型、提示仅支持文字对话」的根因修复。
-- 多模态改由勾选项推导，不再单独配置；其余 API 类型的输入能力按协议固定并置灰。
-- 手动「检测」在勾选「图像」时附带一张测试图验证读图能力，未勾选只测文字；每小时巡检改为免费的 `GET /models` 探活，不再消耗 token。
-- 配置结构向后兼容，无需迁移；旧配置缺字段时按 API 类型推导能力。
+- 健康状态改为颜色圆点：绿色正常、红色失败、灰色未检测 / 未判定；圆点作为主标识，不再只靠左边框或文字。
+- 页面可见时每 30 秒自动刷新一次健康结果，切到后台暂停，回到前台立即刷新；刷新只合并健康字段，不覆盖手动检测和正在编辑的内容。
+- 窄屏卡片头部改为换行布局，检测、删除按钮完整显示；健康胶囊与状态文字不再被挤出屏幕。
+- 无余额/欠费探测，不发起任何额外付费请求；配置结构不变，无需迁移。
 
 完整版本记录请查看 [CHANGELOG.md](CHANGELOG.md)。
 

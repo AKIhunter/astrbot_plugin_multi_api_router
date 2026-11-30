@@ -454,26 +454,54 @@ main {
   color: var(--good);
 }
 
+/* 健康状态：圆点是主标识，胶囊底色、描边和文字同步跟随状态颜色。 */
+.health-pill {
+  --health-color: #8893a2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  min-height: 24px;
+  padding: 3px 8px 3px 7px;
+  border: 1px solid color-mix(in srgb, var(--health-color) 30%, var(--line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--health-color) 7%, var(--surface));
+  color: var(--health-color);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.upstream.healthy .health-pill {
+  --health-color: var(--good);
+}
+
+.upstream.failed .health-pill {
+  --health-color: var(--bad);
+}
+
 .health-dot {
   flex-shrink: 0;
-  width: 9px;
-  height: 9px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   background: #8893a2;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #8893a2 16%, transparent);
 }
 
 .healthy .health-dot {
   background: var(--good);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 16%, transparent);
 }
 
 .failed .health-dot {
   background: var(--bad);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 16%, transparent);
 }
 
 .head-health {
-  flex-shrink: 0;
-  color: var(--muted);
+  color: inherit;
   font-size: 12px;
+  font-weight: 600;
 }
 
 .chevron {
@@ -912,9 +940,25 @@ main {
     width: 100%;
   }
 
+  .upstream-head {
+    flex-wrap: wrap;
+    gap: 0 10px;
+    padding-bottom: 12px;
+  }
+
   .upstream-toggle {
+    flex: 1 1 calc(100% - 52px);
     flex-wrap: wrap;
     gap: 8px 10px;
+  }
+
+  .check-button-inline {
+    margin-left: auto;
+    margin-right: 0;
+  }
+
+  .delete-button-inline {
+    margin-right: 14px;
   }
 
   .health {
