@@ -1943,5 +1943,2645 @@
         "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
       }
     }
+  },
+  "upstream_21": {
+    "description": "上游 21",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 20"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 210,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_22": {
+    "description": "上游 22",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 21"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 220,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_23": {
+    "description": "上游 23",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 22"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 230,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_24": {
+    "description": "上游 24",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 23"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 240,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_25": {
+    "description": "上游 25",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 24"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 250,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_26": {
+    "description": "上游 26",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 25"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 260,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_27": {
+    "description": "上游 27",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 26"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 270,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_28": {
+    "description": "上游 28",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 27"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 280,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_29": {
+    "description": "上游 29",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 28"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 290,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_30": {
+    "description": "上游 30",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 29"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 300,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_31": {
+    "description": "上游 31",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 30"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 310,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_32": {
+    "description": "上游 32",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 31"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 320,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_33": {
+    "description": "上游 33",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 32"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 330,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_34": {
+    "description": "上游 34",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 33"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 340,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_35": {
+    "description": "上游 35",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 34"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 350,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_36": {
+    "description": "上游 36",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 35"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 360,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_37": {
+    "description": "上游 37",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 36"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 370,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_38": {
+    "description": "上游 38",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 37"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 380,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_39": {
+    "description": "上游 39",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 38"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 390,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_40": {
+    "description": "上游 40",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 39"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 400,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_41": {
+    "description": "上游 41",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 40"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 410,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_42": {
+    "description": "上游 42",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 41"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 420,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_43": {
+    "description": "上游 43",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 42"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 430,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_44": {
+    "description": "上游 44",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 43"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 440,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_45": {
+    "description": "上游 45",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 44"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 450,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_46": {
+    "description": "上游 46",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 45"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 460,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_47": {
+    "description": "上游 47",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 46"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 470,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_48": {
+    "description": "上游 48",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 47"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 480,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_49": {
+    "description": "上游 49",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 48"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 490,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
+  },
+  "upstream_50": {
+    "description": "上游 50",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用路由",
+        "type": "bool",
+        "default": false,
+        "hint": "仅聊天、图转文、多模态可加入当前自动路由；关闭后不影响配置完整的聊天兼容 API 被直接指定。其他类型保存分类并按对应协议检测。"
+      },
+      "api_type": {
+        "description": "API 类型",
+        "type": "string",
+        "default": "chat",
+        "options": [
+          "chat",
+          "image_generation",
+          "image_to_text",
+          "embedding",
+          "rerank",
+          "stt",
+          "tts",
+          "asr",
+          "multimodal"
+        ],
+        "hint": "chat=聊天，image_generation=文/图生图，image_to_text=图转文，multimodal=多模态。非聊天协议不会进入 Chat Completions 路由。"
+      },
+      "name": {
+        "description": "名称",
+        "type": "string",
+        "default": "Backup API 49"
+      },
+      "api_base": {
+        "description": "API Base",
+        "type": "string",
+        "default": ""
+      },
+      "api_key": {
+        "description": "API Key",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "模型 ID",
+        "type": "string",
+        "default": ""
+      },
+      "priority": {
+        "description": "内部排序值",
+        "type": "int",
+        "default": 500,
+        "hint": "插件页面会按拖拽顺序自动维护；一般不需要手动修改。"
+      },
+      "supports_tools": {
+        "description": "支持工具调用",
+        "type": "bool",
+        "default": true
+      },
+      "supports_text": {
+        "description": "支持文字输入",
+        "type": "bool",
+        "default": true
+      },
+      "supports_image": {
+        "description": "支持图像输入",
+        "type": "bool",
+        "default": true,
+        "hint": "仅「多模态」类型可改；其余类型由协议固定。勾选后写入 Provider modalities，图片才会真正发给上游。"
+      },
+      "supports_audio": {
+        "description": "支持音频输入",
+        "type": "bool",
+        "default": false
+      },
+      "enable_thinking": {
+        "description": "启用思考能力",
+        "type": "bool",
+        "default": false,
+        "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "extra_body": {
+        "description": "附加请求体参数（JSON 对象）",
+        "type": "string",
+        "default": "",
+        "hint": "额外合并进请求 body 的 JSON，例如 {\"enable_thinking\": false} 可关掉推理模型思维链。"
+      }
+    }
   }
 }

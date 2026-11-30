@@ -1,6 +1,7 @@
 # 待办：上游槽位删除后不可恢复（retired_slots 只增不减）
 
 > 记录时间：2026-11-12
+> 2026-11-30 更新：运行时上限已从 20 提升到 50；下文“20”保留为 1.3.4 时期的历史实测，不再是当前限制。
 > 状态：**已修复**（commit 1f0e4e3，2026-11-14 发布）——「删除即退役」改为
 > 「删除即释放」：编号不再永久占用，复用前动态扫描外部引用
 > （`multi_api_router:upstream_N` 出现在宿主/插件配置中则拒绝复用并报
@@ -59,7 +60,7 @@ for (let slot = 1; slot <= MAX_UPSTREAMS; slot += 1) {
 if (!nextSlot) { showToast(`没有可用槽位：${MAX_UPSTREAMS} 个编号均已占用或已退役`, true); return; }
 ```
 
-**上限** — `main.py:47`：`MAX_UPSTREAMS = 20`
+**当时的上限** — `main.py`：`MAX_UPSTREAMS = 20`（2026-11-30 已提升到 50）
 
 **关键**：`retired_slots` 只增不减，**面板没有提供任何清理入口**。
 

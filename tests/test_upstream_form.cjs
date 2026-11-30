@@ -7,7 +7,11 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(
   path.join(__dirname, "../views/upstreams/app.js"), "utf8",
-);
+)
+  // app.js 是浏览器 ES module；VM 只执行表单逻辑，去掉 import 并提供无副作用替身。
+  .replace(/^import\s*\{[\s\S]*?\}\s*from\s*"\.\/health_refresh\.js[^"]*";\s*/m, "")
+  // 跳过初始加载和轮询启动，避免测试触发 HTTP/DOM 初始化。
+  .replace(/\nload\(\)\.finally\(\(\) => healthPoller\.start\(\)\);\s*$/, "\n");
 
 function editor({ savedKey = "", typedKey = "fixture-new-key", revealedKey = "" } = {}) {
   const nodes = new Map();
@@ -45,6 +49,15 @@ function editor({ savedKey = "", typedKey = "fixture-new-key", revealedKey = "" 
     },
     initial: { savedKey, revealedKey },
     setTimeout() {},
+    HEALTH_REFRESH_INTERVAL_MS: 30000,
+    createVisibilityPoller: () => ({
+      start() {},
+      stop() {},
+      tick() {},
+      onVisibilityChange() {},
+    }),
+    healthView: () => ({ state: "unknown", label: "未检测", title: "未检测" }),
+    mergeHealthResults: () => {},
   });
   // Skip only the initial HTTP load; exercise the actual editor/save functions.
   vm.runInContext(source.replace(/\nload\(\);\s*$/, "\n"), context);

@@ -883,7 +883,7 @@ class RouterFeatureTests(unittest.IsolatedAsyncioTestCase):
         plugin.config = {"upstream_1": upstream(1)}
         # 旧配置没有 retired_slots 字段时视为空列表。
         self.assertEqual(plugin._legacy_retired_slots(), [])
-        plugin.config["retired_slots"] = ["6", 6, 0, 21, "bad", None]
+        plugin.config["retired_slots"] = ["6", 6, 0, 51, "bad", None]
         self.assertEqual(plugin._legacy_retired_slots(), [6])
         plugin.config["retired_slots"] = "6"
         self.assertEqual(plugin._legacy_retired_slots(), [])

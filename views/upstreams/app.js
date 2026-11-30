@@ -22,7 +22,7 @@ const addedSlots = new Set();
 const expanded = new Set();
 let draggingSlot = null;
 let lastOperationSnapshot = null;
-const MAX_UPSTREAMS = 20;
+const MAX_UPSTREAMS = 50;
 const API_TYPE_LABELS = {
   chat: "聊天",
   image_generation: "文/图生图",
@@ -817,7 +817,7 @@ function addUpstream() {
   // multi_api_router:upstream_N 引用的编号会被后端拒绝复用，页面提前跳过。
   const blocked = new Set((state.blocked_slots || []).map(Number));
   // 优先复用配置里已存在但页面隐藏的空槽位（历史备份槽位），
-  // 避免直接顶到 20 个上限而无法新增。
+  // 避免直接顶到 50 个上限而无法新增。
   const reusable = state.upstreams.find(
     (item) => !item.route_enabled && !item.configured
       && !addedSlots.has(item.slot) && !blocked.has(Number(item.slot)),

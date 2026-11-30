@@ -48,7 +48,7 @@ PROVIDER_TYPE = "multi_api_router"
 # 「指定某个上游」模式在 AstrBot Provider 列表中的 ID 前缀，
 # 例如 multi_api_router:upstream_2。调用方按普通 Provider ID 选择即可。
 PINNED_PROVIDER_PREFIX = f"{PROVIDER_TYPE}:upstream_"
-MAX_UPSTREAMS = 20
+MAX_UPSTREAMS = 50
 MIN_UPSTREAMS = 5
 
 # 统一错误分类：重试、健康跳过、页面文案与失败记账都从这里取结论，
@@ -1636,7 +1636,7 @@ class MultiApiRouterProvider(Provider):
     PLUGIN_NAME,
     "AKIhunter",
     "多个 OpenAI 兼容 API 的优先级路由、异常重试与自动降级 Provider",
-    "1.3.9",
+    "1.3.10",
 )
 class MultiApiRouterPlugin(Star):
     def __init__(self, context: Context, config: dict | None = None):

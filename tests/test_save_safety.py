@@ -117,6 +117,15 @@ class SaveSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(p.config, before)
         self.assertEqual(p.config.saves, 0)
 
+    async def test_slot_50_is_accepted_and_51_is_rejected(self):
+        p = self.plugin()
+        result = await self.save(p, {"upstream_50": upstream(50)})
+        self.assertEqual(result["status"], 200)
+        self.assertIn("upstream_50", p.config)
+        rejected = await self.save(p, {"upstream_51": upstream(51)})
+        self.assertEqual(rejected["status"], 400)
+        self.assertNotIn("upstream_51", p.config)
+
     async def test_full_disabled_pinned_slot_is_an_edit_not_reuse(self):
         self.reference()
         p = self.plugin({"upstream_6": upstream(6, enabled=False)})
@@ -213,7 +222,7 @@ class SaveSafetyTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_all_payloads_validate_before_mutation(self):
         for payload in (
-            {"delete_slots": [1, 21]},
+            {"delete_slots": [1, 51]},
             {"delete_slots": [1], "global": {"unknown": 1}},
             {"global": {"max_input_chars": 1001}, "upstream_2": {"unknown": 1}},
             {"upstream_1": {**upstream(1), "name": "new"}, "upstream_2": []},
