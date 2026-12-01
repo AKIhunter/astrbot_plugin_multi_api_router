@@ -5,7 +5,7 @@
 ![Banner](.github/img/Banner.png)
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-4.29%2B-50bda3)](https://github.com/AstrBotDevs/AstrBot)
-![Version](https://img.shields.io/badge/Version-1.3.10-e9b949)
+![Version](https://img.shields.io/badge/Version-1.3.11-e9b949)
 [![Stars](https://img.shields.io/github/stars/AKIhunter/astrbot_plugin_multi_api_router?style=flat&color=e9b949)](https://github.com/AKIhunter/astrbot_plugin_multi_api_router/stargazers)
 [![Last Commit](https://img.shields.io/github/last-commit/AKIhunter/astrbot_plugin_multi_api_router)](https://github.com/AKIhunter/astrbot_plugin_multi_api_router/commits/main)
 
@@ -339,8 +339,9 @@ BiliBot / memewiki 裸 `multi_api_router` 绑定会同时回退到绑定前的�
 
 ## 更新日志
 
-当前版本：`v1.3.10`
+当前版本：`v1.3.11`
 
+- 版本标识、页面脚本与样式缓存键统一为 1.3.11，运行时行为沿用 1.3.10。
 - 上游 API 上限从 20 提升到 50；后端校验、配置 schema、页面新增和自动巡检范围统一扩展。
 - 配置新增 `upstream_21`–`upstream_50` 空槽位；已有 1–20 号槽位、Provider ID 和配置内容不变，无需迁移。
 - 页面新增/复用编号范围扩展到 1–50；空槽位仍按原规则隐藏，不会一次性显示 50 张空卡片。

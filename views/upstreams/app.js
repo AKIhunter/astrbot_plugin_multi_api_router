@@ -3,7 +3,7 @@ import {
   createVisibilityPoller,
   healthView,
   mergeHealthResults,
-} from "./health_refresh.js?v=20261130-health-final";
+} from "./health_refresh.js?v=1.3.11";
 
 const bridge = window.AstrBotPluginView || window.AstrBotPluginPage;
 
