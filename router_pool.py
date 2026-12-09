@@ -108,6 +108,7 @@ NEW_GROUP_POLICY_DEFAULTS = {
     "retry_on": list(ALL_ERROR_TOKENS),
     "degrade_on": list(ALL_ERROR_TOKENS),
     "max_input_chars": 262144,
+    "max_input_tokens": 65536,
     "max_output_tokens": 4096,
     "empty_response_degrade": False,
 }
@@ -118,6 +119,7 @@ POLICY_INT_BOUNDS = {
     "max_nodes": (1, 50),
     "max_attempts": (1, 100),
     "max_input_chars": (1000, 2_000_000),
+    "max_input_tokens": (1000, 2_000_000),
     "max_output_tokens": (1, 131072),
 }
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
@@ -275,6 +277,9 @@ def default_group_policy(config: Mapping | None) -> dict:
     total = _bounded_int(cfg.get("route_timeout_seconds"), 90, 5, 600)
     retry = _bounded_int(cfg.get("upstream_retry_count"), 1, 0, 5)
     max_nodes = _bounded_int(cfg.get("max_attempts"), 3, 1, 5)
+    max_input_chars = _bounded_int(
+        cfg.get("max_input_chars"), 256 * 1024, 1000, 2_000_000
+    )
     return {
         "per_try_timeout_seconds": per_try,
         "total_budget_seconds": total,
@@ -286,9 +291,9 @@ def default_group_policy(config: Mapping | None) -> dict:
         "max_attempts": max(1, max_nodes * (retry + 1)),
         "retry_on": list(ALL_ERROR_TOKENS),
         "degrade_on": list(ALL_ERROR_TOKENS),
-        "max_input_chars": _bounded_int(
-            cfg.get("max_input_chars"), 256 * 1024, 1000, 2_000_000
-        ),
+        "max_input_chars": max_input_chars,
+        # 旧全局只有字符上限；按 AstrBot 的粗粒度估算换成一个 token 上限。
+        "max_input_tokens": max(1000, int(max_input_chars * 0.3)),
         "max_output_tokens": _bounded_int(
             cfg.get("max_output_tokens"), 2048, 1, 131072
         ),
@@ -928,6 +933,9 @@ def update_group(model: dict, group_id: str, payload: Mapping) -> dict:
         group["members"] = _validate_members(model, payload.get("members"))
     if "policy" in payload:
         group["policy"] = validate_policy(payload.get("policy"), group.get("policy"))
+        # 页面不再逐项勾选；保存时统一写回全部分类，避免旧配置把条件收窄。
+        group["policy"]["retry_on"] = list(ALL_ERROR_TOKENS)
+        group["policy"]["degrade_on"] = list(ALL_ERROR_TOKENS)
     if "schedule" in payload:
         if group.get("type") != GROUP_TIME_SLOT:
             raise ValueError("只有时段组可以编辑 schedule")

@@ -127,6 +127,7 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(policy["max_nodes"], 4)
         self.assertEqual(policy["max_attempts"], 8)
         self.assertEqual(policy["max_input_chars"], 962144)
+        self.assertEqual(policy["max_input_tokens"], 288643)
         self.assertEqual(policy["max_output_tokens"], 2048)
         self.assertEqual(policy["empty_response_degrade"], False)
         self.assertEqual(

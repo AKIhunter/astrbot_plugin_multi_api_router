@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -11,6 +12,22 @@ DEFAULT_MAX_IMAGE_BYTES = 8 * 1024 * 1024
 DEFAULT_MAX_TOTAL_IMAGE_BYTES = 32 * 1024 * 1024
 DEFAULT_MAX_IMAGE_COUNT = 32
 
+# 与 AstrBot 上下文估算保持一致的粗粒度 token 估算；只用于组级输入预算，
+# 不参与计费或精确上下文管理。
+IMAGE_TOKEN_ESTIMATE = 765
+EMOJI_PATTERN = re.compile("[\u200d\u2600-\u27bf\ufe00-\ufe0f\U0001f000-\U0001faff]")
+
+
+def estimate_text_tokens(text: str) -> int:
+    if not text:
+        return 0
+    if text.isascii():
+        return int(len(text) * 0.3)
+    chinese_count = len([c for c in text if "\u4e00" <= c <= "\u9fff"])
+    emoji_count = len(EMOJI_PATTERN.findall(text))
+    other_count = len(text) - chinese_count - emoji_count
+    return int(chinese_count * 0.6 + emoji_count * 2.0 + other_count * 0.3)
+
 
 @dataclass
 class RequestBudget:
@@ -18,9 +35,18 @@ class RequestBudget:
     max_total_image_bytes: int = DEFAULT_MAX_TOTAL_IMAGE_BYTES
     max_image_count: int = DEFAULT_MAX_IMAGE_COUNT
     text_chars: int = 0
+    text_tokens: int = 0
     image_count: int = 0
     image_bytes: int = 0
     inline_chars: int = 0
+
+    @property
+    def total_tokens(self) -> int:
+        return self.text_tokens + self.image_count * IMAGE_TOKEN_ESTIMATE
+
+    def add_text(self, text: str) -> None:
+        self.text_chars += len(text)
+        self.text_tokens += estimate_text_tokens(text)
 
     def add_image(self, url):
         if not isinstance(url, str) or not url:
@@ -45,7 +71,7 @@ class RequestBudget:
                 raise ValueError("内联图片内容为空，未调用上游。")
             self.inline_chars += len(url)
         else:
-            self.text_chars += len(url)
+            self.add_text(url)
             if len(url) > 4096:
                 raise ValueError("图片引用地址过长，未调用上游。")
             parsed = urlsplit(url)
@@ -69,7 +95,7 @@ class RequestBudget:
         if value is None:
             return
         if isinstance(value, str):
-            self.text_chars += len(value)
+            self.add_text(value)
             return
         dump = getattr(value, "model_dump", None)
         if callable(dump):
@@ -94,7 +120,7 @@ class RequestBudget:
             for item in value:
                 self.add(item, parts=parts, messages=messages)
         else:
-            self.text_chars += len(str(value))
+            self.add_text(str(value))
 
 
 def measure_request(prompt=None, contexts=None, system_prompt=None, *, image_urls=None,

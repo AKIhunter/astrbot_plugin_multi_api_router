@@ -44,7 +44,7 @@ const NEW_GROUP_POLICY = {
   retry_interval_seconds: 1,
   max_nodes: 3,
   max_attempts: 4,
-  max_input_chars: 262144,
+  max_input_tokens: 65536,
   max_output_tokens: 4096,
   retry_on: ERROR_TOKENS.map(([token]) => token),
   degrade_on: ERROR_TOKENS.map(([token]) => token),
@@ -102,6 +102,20 @@ let editingGroup = null;
 let memberDraft = [];
 let scheduleDraft = [];
 let scheduleSeq = 1;
+let publicView = localStorage.getItem("routerPoolPublicView") === "list" ? "list" : "cards";
+let membershipSaving = false;
+
+function showSaveBar(message, isError = false) {
+  const bar = $("#save-bar");
+  if (!bar) return;
+  $("#save-bar-text").textContent = message;
+  bar.classList.toggle("error", Boolean(isError));
+  bar.hidden = false;
+  clearTimeout(showSaveBar.timer);
+  if (!isError) {
+    showSaveBar.timer = setTimeout(() => { bar.hidden = true; }, 4200);
+  }
+}
 
 const $ = (selector) => document.querySelector(selector);
 const publicList = $("#public-list");
@@ -140,15 +154,6 @@ function providerId(node) {
   return node.provider_id || `multi_api_router:${node.id}`;
 }
 
-async function copyText(text) {
-  try {
-    await navigator.clipboard.writeText(text);
-    showToast("已复制 Provider ID");
-  } catch {
-    showToast("复制失败，请手动选择文本", true);
-  }
-}
-
 async function load() {
   try {
     state = await bridge.apiGet("pool");
@@ -181,51 +186,95 @@ function filteredNodes() {
   ));
 }
 
+function groupPickerHtml(node) {
+  const standardGroups = state.groups.filter((group) => group.type === "standard");
+  if (!standardGroups.length) {
+    return '<details class="group-picker"><summary>加入标准组</summary><div class="group-picker-menu"><span class="muted">还没有标准组</span></div></details>';
+  }
+  const rows = standardGroups.map((group) => {
+    const checked = (node.groups || []).some((item) => item.id === group.id);
+    return `
+      <label class="group-picker-row">
+        <input type="checkbox" class="node-group-toggle" data-node-id="${escapeHtml(node.id)}" data-group-id="${escapeHtml(group.id)}" ${checked ? "checked" : ""} />
+        <span class="group-picker-name">#${escapeHtml(group.number)} ${escapeHtml(group.name)}</span>
+      </label>
+    `;
+  }).join("");
+  return `<details class="group-picker"><summary>加入标准组</summary><div class="group-picker-menu">${rows}</div></details>`;
+}
+
+function nodeActionsHtml(node) {
+  return `
+    <button class="button secondary small" type="button" data-action="edit">编辑连接</button>
+    <button class="button secondary small" type="button" data-action="test">测试 API</button>
+    ${groupPickerHtml(node)}
+  `;
+}
+
+function nodeCardHtml(node) {
+  const groups = (node.groups || []).map((group) => (
+    `<span class="chip">#${escapeHtml(group.number)} ${escapeHtml(group.name)}</span>`
+  )).join("") || '<span class="chip muted">未进组</span>';
+  return `
+    <article class="card" data-node-id="${escapeHtml(node.id)}">
+      <div class="card-head">
+        <div>
+          <h3>${escapeHtml(node.name || node.id)}</h3>
+          <code>${escapeHtml(node.id)}</code>
+        </div>
+        <span class="badge">${escapeHtml(node.api_type_label || API_TYPE_LABELS[node.api_type] || node.api_type)}</span>
+      </div>
+      <p class="card-model">${escapeHtml(node.model || "未填写模型")}</p>
+      <div class="badge-row">
+        <span class="dot ${node.enabled ? "ok" : "off"}"></span>
+        <span class="muted">${node.enabled ? "连接可用" : "配置不完整"}</span>
+        <span class="chip">${node.api_key_present ? "Key 已保存" : "未保存 Key"}</span>
+        <span class="chip">${escapeHtml(node.capability_label || capabilityLabel(node.capabilities))}</span>
+        ${groups}
+      </div>
+      <p class="provider-line">Provider ID：<code>${escapeHtml(providerId(node))}</code></p>
+      <div class="card-actions">${nodeActionsHtml(node)}</div>
+    </article>
+  `;
+}
+
+function nodeRowHtml(node) {
+  const groups = (node.groups || []).map((group) => (
+    `<span class="chip">#${escapeHtml(group.number)} ${escapeHtml(group.name)}</span>`
+  )).join("") || '<span class="chip muted">未进组</span>';
+  return `
+    <div class="api-row" data-node-id="${escapeHtml(node.id)}">
+      <div class="api-row-main">
+        <strong>${escapeHtml(node.name || node.id)}</strong>
+        <code>${escapeHtml(node.id)}</code>
+      </div>
+      <div class="api-row-meta">
+        <span class="badge">${escapeHtml(node.api_type_label || API_TYPE_LABELS[node.api_type] || node.api_type)}</span>
+        <span class="muted">${escapeHtml(node.model || "未填写模型")}</span>
+      </div>
+      <div class="badge-row">${groups}</div>
+      <div class="api-row-actions">${nodeActionsHtml(node)}</div>
+    </div>
+  `;
+}
+
 function renderPublicList() {
   const nodes = filteredNodes();
+  for (const button of document.querySelectorAll("[data-public-view]")) {
+    button.classList.toggle("active", button.dataset.publicView === publicView);
+  }
   if (!nodes.length) {
+    publicList.className = publicView === "list" ? "api-list" : "card-grid";
     publicList.innerHTML = '<p class="empty">没有匹配的 API。新增 API 默认只进公共池，不会自动加入路由组。</p>';
     return;
   }
-  publicList.innerHTML = nodes.map((node) => {
-    const groups = (node.groups || []).map((group) => (
-      `<span class="chip">#${escapeHtml(group.number)} ${escapeHtml(group.name)}</span>`
-    )).join("") || '<span class="chip muted">未进组</span>';
-    const assignOptions = state.groups
-      .filter((group) => group.type === "standard")
-      .filter((group) => !(node.groups || []).some((item) => item.id === group.id))
-      .map((group) => (
-        `<option value="${escapeHtml(group.id)}">#${escapeHtml(group.number)} ${escapeHtml(group.name)}</option>`
-      )).join("");
-    return `
-      <article class="card" data-node-id="${escapeHtml(node.id)}">
-        <div class="card-head">
-          <div>
-            <h3>${escapeHtml(node.name || node.id)}</h3>
-            <code>${escapeHtml(node.id)}</code>
-          </div>
-          <span class="badge">${escapeHtml(node.api_type_label || API_TYPE_LABELS[node.api_type] || node.api_type)}</span>
-        </div>
-        <p class="card-model">${escapeHtml(node.model || "未填写模型")}</p>
-        <div class="badge-row">
-          <span class="dot ${node.enabled ? "ok" : "off"}"></span>
-          <span class="muted">${node.enabled ? "连接可用" : "配置不完整"}</span>
-          <span class="chip">${node.api_key_present ? "Key 已保存" : "未保存 Key"}</span>
-          <span class="chip">${escapeHtml(node.capability_label || capabilityLabel(node.capabilities))}</span>
-          ${groups}
-        </div>
-        <p class="provider-line">Provider ID：<code>${escapeHtml(providerId(node))}</code></p>
-        <div class="card-actions">
-          <button class="button secondary" type="button" data-action="edit">编辑连接</button>
-          <button class="button secondary" type="button" data-action="copy">复制 Provider ID</button>
-          <select class="compact-select" data-action="assign" ${assignOptions ? "" : "disabled"}>
-            <option value="">${assignOptions ? "分配到组…" : "没有可加入的标准组"}</option>
-            ${assignOptions}
-          </select>
-        </div>
-      </article>
-    `;
-  }).join("");
+  if (publicView === "list") {
+    publicList.className = "api-list";
+    publicList.innerHTML = nodes.map(nodeRowHtml).join("");
+  } else {
+    publicList.className = "card-grid";
+    publicList.innerHTML = nodes.map(nodeCardHtml).join("");
+  }
 }
 
 function filteredGroups() {
@@ -275,7 +324,6 @@ function renderGroupList() {
         <p class="provider-line">Provider ID：<code>${escapeHtml(group.provider_id)}</code></p>
         <div class="card-actions">
           <button class="button secondary" type="button" data-action="edit">编辑组</button>
-          <button class="button secondary" type="button" data-action="copy">复制 Provider ID</button>
         </div>
       </article>
     `;
@@ -296,15 +344,12 @@ function renderMemberRows() {
   const list = $("#member-list");
   if (!list) return;
   if (!memberDraft.length) {
-    list.innerHTML = '<p class="empty">还没有成员。先从公共池添加，再调整 order。</p>';
+    list.innerHTML = '<p class="empty">还没有成员。先从公共池添加，列表从上到下就是尝试顺序。</p>';
     return;
   }
   list.innerHTML = memberDraft.map((member, index) => `
     <div class="member-row" data-index="${index}">
-      <label class="order-field">
-        <span>order</span>
-        <input type="number" class="member-order" min="1" max="10000" value="${escapeHtml(member.order)}" />
-      </label>
+      <span class="member-position">#${index + 1}</span>
       <div class="member-main">
         <strong>${escapeHtml(member.name || member.api_id)}</strong>
         <code>${escapeHtml(member.api_id)}</code>
@@ -313,7 +358,11 @@ function renderMemberRows() {
         <input type="checkbox" class="member-enabled" ${member.enabled ? "checked" : ""} />
         <span>启用</span>
       </label>
-      <button class="button secondary small" type="button" data-member-action="remove">移除</button>
+      <div class="member-actions">
+        <button class="button secondary small" type="button" data-member-action="up" ${index === 0 ? "disabled" : ""} aria-label="上移">↑</button>
+        <button class="button secondary small" type="button" data-member-action="down" ${index === memberDraft.length - 1 ? "disabled" : ""} aria-label="下移">↓</button>
+        <button class="button secondary small" type="button" data-member-action="remove">移除</button>
+      </div>
     </div>
   `).join("");
 }
@@ -325,48 +374,37 @@ function renderPolicyFields() {
   const isTimeSlot = $("#group-type").value === "time_slot";
   const numberFields = isTimeSlot
     ? [
-        ["per_try_timeout_seconds", "单次超时（秒）", 1, 600],
-        ["total_budget_seconds", "组总预算（秒）", 1, 600],
-        ["retry_count_per_node", "默认 API 重试次数", 0, 5],
-        ["retry_interval_seconds", "重试间隔（秒）", 0, 3600],
-        ["max_input_chars", "输入上限（字符）", 1000, 2000000],
-        ["max_output_tokens", "输出上限（tokens）", 1, 131072],
+        ["per_try_timeout_seconds", "单次超时（秒）", 1, 600, ""],
+        ["total_budget_seconds", "组总预算（秒）", 1, 600, ""],
+        ["retry_count_per_node", "默认 API 重试次数", 0, 5, "重试完仍失败就直接报错，不再换其他节点。"],
+        ["retry_interval_seconds", "重试间隔（秒）", 0, 3600, ""],
+        ["max_input_tokens", "输入上限（tokens）", 1000, 2000000, "按 AstrBot 粗粒度估算，含图片 token。"],
+        ["max_output_tokens", "输出上限（tokens）", 1, 131072, "作为请求的 max_tokens 上限。"],
       ]
     : [
-        ["per_try_timeout_seconds", "单节点超时（秒）", 1, 600],
-        ["total_budget_seconds", "组总预算（秒）", 1, 600],
-        ["retry_count_per_node", "单节点重试次数", 0, 5],
-        ["retry_interval_seconds", "重试间隔（秒）", 0, 3600],
-        ["max_nodes", "最多节点数", 1, 50],
-        ["max_attempts", "最多调用数", 1, 100],
-        ["max_input_chars", "输入上限（字符）", 1000, 2000000],
-        ["max_output_tokens", "输出上限（tokens）", 1, 131072],
+        ["per_try_timeout_seconds", "单节点超时（秒）", 1, 600, ""],
+        ["total_budget_seconds", "组总预算（秒）", 1, 600, ""],
+        ["retry_count_per_node", "单节点重试次数", 0, 5, ""],
+        ["retry_interval_seconds", "重试间隔（秒）", 0, 3600, ""],
+        ["max_nodes", "最多尝试节点数", 1, 50, "一次请求里按顺序最多尝试几个节点，不是组内 API 总数。"],
+        ["max_attempts", "最多调用数", 1, 100, "包含重试在内的总调用次数上限。"],
+        ["max_input_tokens", "输入上限（tokens）", 1000, 2000000, "按 AstrBot 粗粒度估算，含图片 token。"],
+        ["max_output_tokens", "输出上限（tokens）", 1, 131072, "作为请求的 max_tokens 上限。"],
       ];
-  const numberHtml = numberFields.map(([key, label, min, max]) => `
+  const numberHtml = numberFields.map(([key, label, min, max, hint]) => `
     <label class="field">
       <span>${label}</span>
       <input type="number" class="policy-number" data-key="${key}" min="${min}" max="${max}" step="${key === "retry_interval_seconds" ? "0.1" : "1"}" value="${escapeHtml(policy[key] ?? NEW_GROUP_POLICY[key])}" />
+      ${hint ? `<small>${hint}</small>` : ""}
     </label>
   `).join("");
-  const tokenHtml = (key, label) => {
-    const selected = new Set(policy[key] ?? NEW_GROUP_POLICY[key]);
-    return `
-      <div class="token-group">
-        <span>${label}</span>
-        <div class="token-row">
-          ${ERROR_TOKENS.map(([token, text]) => `
-            <label class="inline-check token">
-              <input type="checkbox" class="policy-token" data-key="${key}" value="${token}" ${selected.has(token) ? "checked" : ""} />
-              <span>${text}</span>
-            </label>
-          `).join("")}
-        </div>
-      </div>
-    `;
-  };
-  container.innerHTML = numberHtml + (isTimeSlot
+  const tokenNotice = isTimeSlot
     ? ""
-    : tokenHtml("retry_on", "可原地重试") + tokenHtml("degrade_on", "可降级"));
+    : `<div class="token-group">
+        <span>错误重试 / 降级条件</span>
+        <p class="panel-hint">默认全部错误分类生效：超时、连接、5xx、429、认证、额度、404、参数、4xx、配置、未知。无需逐项勾选。</p>
+      </div>`;
+  container.innerHTML = numberHtml + tokenNotice;
   $("#empty-response-degrade").checked = Boolean(policy.empty_response_degrade);
 }
 
@@ -562,7 +600,11 @@ function applyCapabilitiesForType() {
 
 function resetGroupForm(group = null) {
   editingGroup = group;
-  memberDraft = group ? (group.members || []).map((item) => ({ ...item })) : [];
+  memberDraft = group
+    ? (group.members || [])
+        .map((item) => ({ ...item }))
+        .sort((left, right) => Number(left.order || 0) - Number(right.order || 0))
+    : [];
   scheduleDraft = group ? (group.schedule || []).map((item) => ({ ...item, days: [...(item.days || [])] })) : [];
   scheduleSeq = scheduleDraft.length + 1;
   const isDefault = Boolean(group && group.default);
@@ -629,6 +671,7 @@ async function saveNode(event) {
     nodeDialog.close();
     await load();
     showToast(editingNode ? "API 连接已保存" : "API 已加入公共池；未自动加入任何组");
+    showSaveBar(editingNode ? "API 连接已保存并生效" : "API 已加入公共池并生效");
   } catch (error) {
     showToast(error.message || "保存 API 失败", true);
   }
@@ -658,7 +701,11 @@ async function saveGroup(event) {
       }));
       payload.policy = collectPolicy();
     } else {
-      payload.members = memberDraft;
+      payload.members = memberDraft.map((item, index) => ({
+        api_id: item.api_id,
+        order: (index + 1) * 10,
+        enabled: item.enabled,
+      }));
       payload.policy = collectPolicy();
     }
     await bridge.apiPost("pool/group/save", payload);
@@ -667,6 +714,11 @@ async function saveGroup(event) {
     showToast(
       type === "time_slot"
         ? "时段组已保存并生效；跨天/星期配置待确认"
+        : "路由组已保存并生效"
+    );
+    showSaveBar(
+      type === "time_slot"
+        ? "时段组已保存并生效"
         : "路由组已保存并生效"
     );
   } catch (error) {
@@ -687,30 +739,27 @@ async function deleteGroup() {
   }
 }
 
-async function assignNode(nodeId, groupId) {
+async function toggleNodeGroup(nodeId, groupId, checked, checkbox) {
   const node = state.nodes.find((item) => item.id === nodeId);
   const group = state.groups.find((item) => item.id === groupId);
-  if (!node || !group) return;
-  if (group.type === "time_slot") {
-    showToast("时段组请在组编辑器里添加时间段", true);
+  if (!node || !group || membershipSaving) {
+    if (checkbox) checkbox.checked = !checked;
     return;
   }
-  if ((group.members || []).some((item) => item.api_id === nodeId)) {
-    showToast("该 API 已经在这个组里");
-    return;
-  }
-  const members = [
-    ...(group.members || []).map((item) => ({
-      api_id: item.api_id,
-      order: item.order,
-      enabled: item.enabled,
-    })),
-    {
-      api_id: nodeId,
-      order: Math.max(0, ...(group.members || []).map((item) => Number(item.order) || 0)) + 10,
-      enabled: true,
-    },
-  ];
+  const baseMembers = (group.members || []).map((item, index) => ({
+    api_id: item.api_id,
+    order: (index + 1) * 10,
+    enabled: item.enabled,
+  }));
+  const members = checked
+    ? [...baseMembers, {
+        api_id: nodeId,
+        order: (baseMembers.length + 1) * 10,
+        enabled: true,
+      }]
+    : baseMembers.filter((item) => item.api_id !== nodeId);
+  membershipSaving = true;
+  if (checkbox) checkbox.disabled = true;
   try {
     await bridge.apiPost("pool/group/save", {
       group_id: group.id,
@@ -720,9 +769,35 @@ async function assignNode(nodeId, groupId) {
       policy: group.policy || {},
     });
     await load();
-    showToast(`${node.name || node.id} 已加入 #${group.number} ${group.name}`);
+    showSaveBar(
+      checked
+        ? `${node.name || node.id} 已加入 #${group.number} ${group.name}，更改已自动保存并生效`
+        : `${node.name || node.id} 已移出 #${group.number} ${group.name}，更改已自动保存并生效`,
+    );
   } catch (error) {
-    showToast(error.message || "分配到组失败", true);
+    if (checkbox) checkbox.checked = !checked;
+    showSaveBar(error.message || "保存失败，未生效", true);
+    showToast(error.message || "保存分组失败", true);
+  } finally {
+    membershipSaving = false;
+    if (checkbox) checkbox.disabled = false;
+  }
+}
+
+async function testNode(node) {
+  showToast(`正在测试 ${node.name || node.id}…`);
+  try {
+    const response = await bridge.apiPost("pool/node/test", { id: node.id });
+    const result = response.result || {};
+    const ok = Boolean(result.ok);
+    showToast(
+      ok
+        ? `测试通过：${node.name || node.id}，${result.latency_ms ?? 0}ms`
+        : `测试失败：${node.name || node.id}，${result.status || result.error_type || "未知错误"}`,
+      !ok,
+    );
+  } catch (error) {
+    showToast(error.message || "测试 API 失败", true);
   }
 }
 
@@ -739,6 +814,7 @@ async function saveGlobal() {
     });
     await load();
     showToast("散节点硬上限已保存");
+    showSaveBar("散节点硬上限已保存并生效");
   } catch (error) {
     showToast(error.message || "保存全局设置失败", true);
   }
@@ -760,16 +836,20 @@ publicList.addEventListener("click", (event) => {
   if (action === "edit") {
     resetNodeForm(node);
     nodeDialog.showModal();
-  } else if (action === "copy") {
-    copyText(providerId(node));
+  } else if (action === "test") {
+    testNode(node);
   }
 });
 
 publicList.addEventListener("change", (event) => {
-  const select = event.target.closest('[data-action="assign"]');
-  if (!select) return;
-  const nodeId = event.target.closest("[data-node-id]")?.dataset.nodeId;
-  if (nodeId && select.value) assignNode(nodeId, select.value);
+  const checkbox = event.target.closest(".node-group-toggle");
+  if (!checkbox) return;
+  toggleNodeGroup(
+    checkbox.dataset.nodeId,
+    checkbox.dataset.groupId,
+    checkbox.checked,
+    checkbox,
+  );
 });
 
 groupList.addEventListener("click", (event) => {
@@ -780,19 +860,9 @@ groupList.addEventListener("click", (event) => {
   if (action === "edit") {
     resetGroupForm(group);
     groupDialog.showModal();
-  } else if (action === "copy") {
-    copyText(group.provider_id);
   }
 });
 
-$("#member-list").addEventListener("input", (event) => {
-  const row = event.target.closest(".member-row");
-  if (!row) return;
-  const index = Number(row.dataset.index);
-  if (event.target.classList.contains("member-order")) {
-    memberDraft[index].order = Number(event.target.value);
-  }
-});
 $("#member-list").addEventListener("change", (event) => {
   const row = event.target.closest(".member-row");
   if (!row) return;
@@ -802,9 +872,19 @@ $("#member-list").addEventListener("change", (event) => {
   }
 });
 $("#member-list").addEventListener("click", (event) => {
-  if (event.target.dataset.memberAction !== "remove") return;
+  const action = event.target.dataset.memberAction;
+  if (!action) return;
   const row = event.target.closest(".member-row");
-  memberDraft.splice(Number(row.dataset.index), 1);
+  const index = Number(row.dataset.index);
+  if (action === "remove") {
+    memberDraft.splice(index, 1);
+  } else if (action === "up" && index > 0) {
+    [memberDraft[index - 1], memberDraft[index]] = [memberDraft[index], memberDraft[index - 1]];
+  } else if (action === "down" && index < memberDraft.length - 1) {
+    [memberDraft[index + 1], memberDraft[index]] = [memberDraft[index], memberDraft[index + 1]];
+  } else {
+    return;
+  }
   renderMemberRows();
   renderMemberOptions();
 });
@@ -892,9 +972,17 @@ $("#group-close").addEventListener("click", () => groupDialog.close());
 $("#group-cancel").addEventListener("click", () => groupDialog.close());
 $("#group-delete").addEventListener("click", deleteGroup);
 $("#save-global-button").addEventListener("click", saveGlobal);
+$("#save-bar-dismiss").addEventListener("click", () => { $("#save-bar").hidden = true; });
 $("#refresh-button").addEventListener("click", load);
 publicSearch.addEventListener("input", renderPublicList);
 groupSearch.addEventListener("input", renderGroupList);
+for (const button of document.querySelectorAll("[data-public-view]")) {
+  button.addEventListener("click", () => {
+    publicView = button.dataset.publicView === "list" ? "list" : "cards";
+    localStorage.setItem("routerPoolPublicView", publicView);
+    renderPublicList();
+  });
+}
 for (const button of document.querySelectorAll(".tab")) {
   button.addEventListener("click", () => switchTab(button.dataset.tab));
 }

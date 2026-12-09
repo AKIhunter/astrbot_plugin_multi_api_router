@@ -172,6 +172,22 @@ class PoolApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response["status"], 400)
         self.assertIn("禁止删除", response["error"])
 
+    async def test_node_test_uses_legacy_slot(self):
+        checked = AsyncMock(return_value={"ok": True, "latency_ms": 12})
+        self.plugin._check_upstream_slot = checked
+        response = await self.call(
+            self.plugin.api_pool_node_test, {"id": "api_upstream_1"}
+        )
+        self.assertEqual(response["ok"]["node_id"], "api_upstream_1")
+        self.assertTrue(response["ok"]["result"]["ok"])
+        checked.assert_awaited_once_with(1)
+
+    async def test_node_test_rejects_unknown_node(self):
+        response = await self.call(
+            self.plugin.api_pool_node_test, {"id": "api_missing"}
+        )
+        self.assertEqual(response["status"], 404)
+
     async def test_global_hard_cap_save(self):
         commit = AsyncMock()
         self.plugin._commit_upstream_config = commit

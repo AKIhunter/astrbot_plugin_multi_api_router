@@ -900,18 +900,20 @@ class MultiApiRouterProvider(Provider):
             self.max_input_chars = self._read_policy_int(
                 policy, "max_input_chars", 262144, 1000, 2_000_000
             )
+            self.max_input_tokens = self._read_policy_int(
+                policy,
+                "max_input_tokens",
+                max(1000, int(self.max_input_chars * 0.3)),
+                1000,
+                2_000_000,
+            )
             self.max_output_tokens = self._read_policy_int(
                 policy, "max_output_tokens", 2048, 1, 131072
             )
             self.empty_response_degrade = bool(policy.get("empty_response_degrade", False))
-            retry_on = policy.get("retry_on")
-            degrade_on = policy.get("degrade_on")
-            self.retry_on = set(
-                retry_on if isinstance(retry_on, list) else router_pool.ALL_ERROR_TOKENS
-            )
-            self.degrade_on = set(
-                degrade_on if isinstance(degrade_on, list) else router_pool.ALL_ERROR_TOKENS
-            )
+            # 页面不再提供逐项勾选；历史配置即使收窄过分类，也统一按全部分类生效。
+            self.retry_on = set(router_pool.ALL_ERROR_TOKENS)
+            self.degrade_on = set(router_pool.ALL_ERROR_TOKENS)
             # 对旧字段保持可读，状态页和日志仍能看到生效值。
             self.request_timeout_seconds = self.per_try_timeout_seconds
             self.route_timeout_seconds = self.total_budget_seconds
@@ -961,6 +963,7 @@ class MultiApiRouterProvider(Provider):
             self.request_timeout_seconds = self.per_try_timeout_seconds
             self.route_timeout_seconds = self.per_try_timeout_seconds
             self.max_input_chars = 2_000_000
+            self.max_input_tokens = 2_000_000
             self.max_output_tokens = 131072
             self.skip_unhealthy = False
             self.history_image_compaction_enabled = False
@@ -1860,10 +1863,10 @@ class MultiApiRouterProvider(Provider):
                 category=CATEGORY_UNKNOWN, disposition=DISPOSITION_ROTATE,
             )
             raise
-        if budget.text_chars > self.max_input_chars:
+        if budget.total_tokens > self.max_input_tokens:
             raise ValueError(
-                f"输入字符数 {budget.text_chars} 超过时段组预算 "
-                f"{self.max_input_chars}，未调用上游。"
+                f"输入 token 估算 {budget.total_tokens} 超过时段组预算 "
+                f"{self.max_input_tokens} tokens，未调用上游。"
             )
         needs_tools = bool(func_tool and not func_tool.empty())
         if needs_tools and not default_upstream.supports_tools:
@@ -2112,10 +2115,10 @@ class MultiApiRouterProvider(Provider):
                 category=CATEGORY_UNKNOWN, disposition=DISPOSITION_ROTATE,
             )
             raise
-        if budget.text_chars > self.max_input_chars:
+        if budget.total_tokens > self.max_input_tokens:
             raise ValueError(
-                f"输入字符数 {budget.text_chars} 超过路由组预算 "
-                f"{self.max_input_chars}，未调用上游。"
+                f"输入 token 估算 {budget.total_tokens} 超过路由组预算 "
+                f"{self.max_input_tokens} tokens，未调用上游。"
             )
         if not self.upstreams:
             raise RouterConfigError(
@@ -3794,6 +3797,12 @@ class MultiApiRouterPlugin(Star):
             "保存公共池 API 连接信息",
         )
         self.context.register_web_api(
+            f"/{PLUGIN_NAME}/pool/node/test",
+            self.api_pool_node_test,
+            ["POST"],
+            "测试单个公共池 API",
+        )
+        self.context.register_web_api(
             f"/{PLUGIN_NAME}/pool/group/save",
             self.api_pool_group_save,
             ["POST"],
@@ -4822,6 +4831,36 @@ class MultiApiRouterPlugin(Star):
                 "slot": slot,
                 "result": result,
                 "upstream": self._upstream_public_data(slot),
+            }
+        )
+
+    async def api_pool_node_test(self):
+        payload = await request.json(default={})
+        if not isinstance(payload, dict):
+            return error_response("请求体必须是 JSON 对象", status_code=400)
+        if set(payload) - {"id"}:
+            return error_response("只支持 id 字段", status_code=400)
+        node_id = str(payload.get("id") or "").strip()
+        if not node_id:
+            return error_response("id 不能为空", status_code=400)
+        self._ensure_router_model()
+        node = router_pool.find_node(self.router_model, node_id)
+        if node is None:
+            return error_response(f"公共池中不存在 API: {node_id}", status_code=404)
+        slot = int(node.get("legacy_slot") or 0)
+        if not 1 <= slot <= MAX_UPSTREAMS:
+            return error_response("该 API 没有可测试的旧槽位来源", status_code=400)
+        try:
+            result = await self._check_upstream_slot(slot)
+        except ValueError as exc:
+            return error_response(str(exc), status_code=400)
+        except RuntimeError as exc:
+            return error_response(str(exc), status_code=409)
+        return json_response(
+            {
+                "node_id": node_id,
+                "result": result,
+                "node": self._pool_node_view(node),
             }
         )
 

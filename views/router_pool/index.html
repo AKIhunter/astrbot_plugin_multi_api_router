@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>公共池与路由组</title>
-    <link rel="stylesheet" href="./style.css?v=1.4.0" />
+    <link rel="stylesheet" href="./style.css?v=1.5.0" />
   </head>
   <body>
     <header class="topbar">
@@ -56,7 +56,13 @@
             <h2>公共池 API</h2>
             <p class="panel-hint">所有 API 都在这里展示；按别名、ID 或模型查询。新增 API 默认只进公共池，不自动加入任何组。</p>
           </div>
-          <input class="search" id="public-search" type="search" placeholder="搜索别名 / API ID / 模型" />
+          <div class="panel-tools">
+            <input class="search" id="public-search" type="search" placeholder="搜索别名 / API ID / 模型" />
+            <div class="view-toggle" role="group" aria-label="公共池展示方式">
+              <button class="view-toggle-button active" type="button" data-public-view="cards">卡片</button>
+              <button class="view-toggle-button" type="button" data-public-view="list">列表</button>
+            </div>
+          </div>
         </div>
         <div class="card-grid" id="public-list" aria-live="polite"></div>
       </section>
@@ -82,6 +88,7 @@
           </div>
           <button class="icon-button" type="button" id="node-close" aria-label="关闭">×</button>
         </div>
+        <div class="dialog-body">
         <p class="dialog-hint">连接信息只放在 API 节点；超时、重试、预算和顺序都放在组策略里。</p>
         <div class="form-grid">
           <label class="field">
@@ -123,6 +130,7 @@
           <label class="inline-check"><input type="checkbox" id="node-cap-tools" checked /><span>工具调用</span></label>
         </div>
         <p class="dialog-hint" id="node-provider-preview">Provider ID：保存后生成</p>
+        </div>
         <div class="dialog-actions">
           <button class="button secondary" type="button" id="node-cancel">取消</button>
           <button class="button" type="submit" id="node-save">保存到公共池</button>
@@ -139,6 +147,7 @@
           </div>
           <button class="icon-button" type="button" id="group-close" aria-label="关闭">×</button>
         </div>
+        <div class="dialog-body">
         <div class="form-grid group-meta-grid">
           <label class="field">
             <span>组名</span>
@@ -173,7 +182,7 @@
             </div>
           </div>
           <div class="member-table" id="member-list"></div>
-          <p class="panel-hint">order 越小越先调用；同一个组内 order 不能重复。禁用成员只影响当前组。</p>
+          <p class="panel-hint">列表从上到下就是尝试顺序；用上移/下移调整，保存时自动写入顺序。同一个组内不重复。</p>
 
           <div class="editor-head policy-head">
             <h3>组级策略</h3>
@@ -223,6 +232,7 @@
           <div class="schedule-list" id="schedule-list"></div>
           <p class="panel-hint">星期勾选是扩展位：工作日/周末后续支持；勾选后保存会提示“暂不支持执行”，不会静默按错误语义运行。开始时间 00:00–23:59，结束时间 00:00–24:00。</p>
         </section>
+        </div>
 
         <div class="dialog-actions">
           <button class="button danger" type="button" id="group-delete" hidden>删除组</button>
@@ -234,6 +244,10 @@
     </dialog>
 
     <div class="toast" id="toast" hidden></div>
-    <script type="module" src="./app.js?v=1.4.0"></script>
+    <div class="save-bar" id="save-bar" hidden>
+      <span id="save-bar-text">更改已自动保存并生效</span>
+      <button class="button secondary small" type="button" id="save-bar-dismiss">知道了</button>
+    </div>
+    <script type="module" src="./app.js?v=1.5.0"></script>
   </body>
 </html>

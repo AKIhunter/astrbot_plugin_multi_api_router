@@ -37,6 +37,7 @@ def policy(**overrides) -> dict:
         "retry_on": list(router_pool.ALL_ERROR_TOKENS),
         "degrade_on": list(router_pool.ALL_ERROR_TOKENS),
         "max_input_chars": 262144,
+        "max_input_tokens": 65536,
         "max_output_tokens": 2048,
         "empty_response_degrade": False,
     }
@@ -218,7 +219,7 @@ class GroupProviderTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(RuntimeError):
             await provider.text_chat(prompt="hello")
 
-    async def test_degrade_on_excludes_error_stops_without_next_node(self):
+    async def test_old_degrade_policy_is_ignored_and_all_categories_rotate(self):
         model = make_model(
             group_members(1, 2),
             group_policy=policy(
@@ -234,13 +235,14 @@ class GroupProviderTests(unittest.IsolatedAsyncioTestCase):
 
         async def fake_call(_self, upstream, **kwargs):
             calls.append(upstream.api_id)
-            raise AuthError("fixture auth")
+            if upstream.api_id == "api_upstream_1":
+                raise AuthError("fixture auth")
+            return "ok"
 
         provider._call_once = types.MethodType(fake_call, provider)
-        with self.assertRaises(RuntimeError) as ctx:
-            await provider.text_chat(prompt="hello")
-        self.assertIn("不在 degrade_on 内", str(ctx.exception))
-        self.assertEqual(calls, ["api_upstream_1"])
+        result = await provider.text_chat(prompt="hello")
+        self.assertEqual(result, "ok")
+        self.assertEqual(calls, ["api_upstream_1", "api_upstream_2"])
 
     def time_slot_model(self, *, schedule=None, default_api_id="api_upstream_2", **policy_overrides):
         return make_model(
