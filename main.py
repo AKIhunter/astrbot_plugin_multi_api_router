@@ -4525,6 +4525,10 @@ class MultiApiRouterPlugin(Star):
     def _pool_node_view(self, node: Mapping) -> dict:
         node_id = str(node.get("id") or "")
         key = self._key_resolver().resolve(node)
+        slot = int(node.get("legacy_slot") or 0)
+        health = (
+            getattr(self, "_health_results", {}).get(slot) if slot else None
+        )
         return {
             "id": node_id,
             "name": str(node.get("name") or ""),
@@ -4536,6 +4540,7 @@ class MultiApiRouterPlugin(Star):
             "base_url": str(node.get("base_url") or ""),
             "model": str(node.get("model") or ""),
             "enabled": bool(node.get("enabled", False)),
+            "health": health,
             "capabilities": list(node.get("capabilities") or []),
             "capability_label": _capability_text(
                 {key: key in set(node.get("capabilities") or []) for key in CAPABILITY_KEYS}
@@ -4971,32 +4976,46 @@ class MultiApiRouterPlugin(Star):
         payload = await request.json(default={})
         if not isinstance(payload, dict):
             return error_response("请求体必须是 JSON 对象", status_code=400)
-        unknown = set(payload) - {"api_base", "api_key", "slot"}
+        unknown = set(payload) - {"api_base", "api_key", "slot", "node_id"}
         if unknown:
             return error_response(
                 f"包含不支持的字段: {sorted(unknown)}",
                 status_code=400,
             )
         try:
-            api_base = self._normalize_model_api_base(payload.get("api_base"))
+            node = None
+            node_id = str(payload.get("node_id") or "").strip()
+            if node_id:
+                self._ensure_router_model()
+                node = router_pool.find_node(self.router_model, node_id)
+                if node is None:
+                    raise ValueError(f"公共池中不存在 API: {node_id}")
+            raw_base = str(payload.get("api_base") or "").strip()
+            if not raw_base and node is not None:
+                raw_base = str(node.get("base_url") or "").strip()
+            api_base = self._normalize_model_api_base(raw_base)
             api_key = str(payload.get("api_key") or "").strip()[:2048]
-            # 页面默认展示掩码；未编辑时用 slot 读取已保存密钥，避免要求用户重新输入。
-            if (not api_key or self._is_masked_api_key(api_key)) and payload.get("slot") is not None:
-                try:
-                    slot = int(payload.get("slot"))
-                except (TypeError, ValueError):
-                    raise ValueError(
-                        f"slot 必须是 1 到 {MAX_UPSTREAMS} 之间的整数"
+            # 页面默认展示掩码；未编辑时用 slot / node_id 读取已保存密钥，
+            # 避免要求用户重新输入，也不会把明文写进页面或日志。
+            if not api_key or self._is_masked_api_key(api_key):
+                if payload.get("slot") is not None:
+                    try:
+                        slot = int(payload.get("slot"))
+                    except (TypeError, ValueError):
+                        raise ValueError(
+                            f"slot 必须是 1 到 {MAX_UPSTREAMS} 之间的整数"
+                        )
+                    if slot < 1 or slot > MAX_UPSTREAMS:
+                        raise ValueError(f"slot 必须在 1 到 {MAX_UPSTREAMS} 之间")
+                    saved = self.config.get(f"upstream_{slot}")
+                    saved_key = (
+                        str(saved.get("api_key") or "").strip()
+                        if isinstance(saved, dict) else ""
                     )
-                if slot < 1 or slot > MAX_UPSTREAMS:
-                    raise ValueError(f"slot 必须在 1 到 {MAX_UPSTREAMS} 之间")
-                saved = self.config.get(f"upstream_{slot}")
-                saved_key = (
-                    str(saved.get("api_key") or "").strip()
-                    if isinstance(saved, dict) else ""
-                )
-                if saved_key:
-                    api_key = saved_key
+                    if saved_key:
+                        api_key = saved_key
+                elif node is not None:
+                    api_key = self._key_resolver().resolve(node)
             if not api_key or self._is_masked_api_key(api_key):
                 raise ValueError("请先填写 API Key")
             async with self._model_list_semaphore:

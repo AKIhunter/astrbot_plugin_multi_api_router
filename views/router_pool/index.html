@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>公共池与路由组</title>
-    <link rel="stylesheet" href="./style.css?v=1.5.3" />
+    <link rel="stylesheet" href="./style.css?v=1.6.2" />
   </head>
   <body>
     <header class="topbar">
@@ -14,7 +14,7 @@
         <p class="subtitle" id="subtitle">正在读取公共池</p>
       </div>
       <div class="topbar-actions">
-        <a class="button secondary" href="../upstreams/">旧版上游配置</a>
+        <button class="button secondary" id="legacy-entry-button" type="button">旧版上游配置</button>
         <button class="button secondary" id="refresh-button" type="button">刷新</button>
         <button class="button secondary" id="new-group-button" type="button">新建路由组</button>
         <button class="button" id="new-node-button" type="button">新建 API</button>
@@ -22,6 +22,14 @@
     </header>
 
     <main>
+      <section class="legacy-notice" id="legacy-notice" hidden>
+        <strong>旧版上游配置是独立插件页面</strong>
+        <span>
+          当前插件页运行在宿主 iframe 中，沙盒不允许跨页跳转。请从左侧插件菜单进入「旧版上游配置」，
+          或打开 <code>#/plugin-view/astrbot_plugin_multi_api_router/upstreams</code>。
+        </span>
+        <button class="button secondary small" type="button" id="legacy-notice-close">知道了</button>
+      </section>
       <section class="summary" aria-label="公共池摘要">
         <div><strong id="node-count">0</strong><span>公共池 API</span></div>
         <div><strong id="assigned-count">0</strong><span>已进组</span></div>
@@ -120,7 +128,12 @@
           </label>
           <label class="field full">
             <span>模型 ID</span>
-            <input type="text" id="node-model" maxlength="256" placeholder="例如 grok-4.7" autocomplete="off" />
+            <div class="input-with-button">
+              <input type="text" id="node-model" maxlength="256" placeholder="例如 grok-4.7" autocomplete="off" />
+              <button class="button secondary" type="button" id="node-fetch-models">获取模型列表</button>
+            </div>
+            <select id="node-model-options" hidden></select>
+            <small id="node-model-hint">可手动填写，或从当前 API 的模型列表点选。</small>
           </label>
         </div>
         <div class="capability-row">
@@ -138,7 +151,7 @@
       </form>
     </dialog>
 
-    <dialog id="group-dialog" class="dialog">
+    <dialog id="group-dialog" class="dialog dialog-wide">
       <form method="dialog" class="dialog-card wide" id="group-form">
         <div class="dialog-head">
           <div>
@@ -163,13 +176,13 @@
             <small id="group-type-hint">类型创建后不可切换。</small>
           </label>
           <label class="field">
+            <span>组号</span>
+            <input type="text" id="group-number" readonly />
+          </label>
+          <label class="field full">
             <span>Provider ID</span>
             <input type="text" id="group-provider-id" readonly />
             <small>调用方选择这个 ID 时由 Router 托管。</small>
-          </label>
-          <label class="field">
-            <span>组号</span>
-            <input type="text" id="group-number" readonly />
           </label>
         </div>
 
@@ -262,6 +275,6 @@
       <span id="save-bar-text">更改已自动保存并生效</span>
       <button class="button secondary small" type="button" id="save-bar-dismiss">知道了</button>
     </div>
-    <script type="module" src="./app.js?v=1.5.3"></script>
+    <script type="module" src="./app.js?v=1.6.2"></script>
   </body>
 </html>

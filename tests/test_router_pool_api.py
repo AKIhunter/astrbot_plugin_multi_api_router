@@ -1,5 +1,6 @@
 """公共池 Web API 的离线测试：不改真实配置、不访问网络。"""
 
+import asyncio
 import json
 import tempfile
 import types
@@ -187,6 +188,26 @@ class PoolApiTests(unittest.IsolatedAsyncioTestCase):
             self.plugin.api_pool_node_test, {"id": "api_missing"}
         )
         self.assertEqual(response["status"], 404)
+
+    async def test_list_models_uses_saved_key_from_node(self):
+        self.plugin._model_list_semaphore = asyncio.Semaphore(1)
+        fetch = AsyncMock(return_value=(["model-a"], False))
+        self.plugin._fetch_visible_models = fetch
+        response = await self.call(self.plugin.api_list_models, {
+            "api_base": "https://example.invalid/v1",
+            "api_key": "",
+            "node_id": "api_upstream_1",
+        })
+        self.assertEqual(response["ok"]["models"], ["model-a"])
+        self.assertEqual(fetch.await_args.args[1], "sk-test-fixture-1")
+
+    async def test_list_models_rejects_unknown_node(self):
+        response = await self.call(self.plugin.api_list_models, {
+            "api_base": "https://example.invalid/v1",
+            "node_id": "api_missing",
+        })
+        self.assertEqual(response["status"], 400)
+        self.assertIn("不存在", response["error"])
 
     async def test_public_view_preference_roundtrip(self):
         response = await self.call(

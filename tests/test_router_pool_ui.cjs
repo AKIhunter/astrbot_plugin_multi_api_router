@@ -47,3 +47,34 @@ test("local preference is applied when storage is available", () => {
   assert.equal(result.publicView, "list");
   assert.equal(result.viewPreferenceReady, true);
 });
+
+const healthSource = source.match(
+  /function healthInfo\(node\)[\s\S]*?(?=\nfunction healthBadgeHtml)/,
+);
+assert.ok(healthSource, "router pool health helper must exist");
+
+function healthState(health) {
+  const context = vm.createContext({});
+  vm.runInContext(`${healthSource[0]}\nresult = healthInfo(${JSON.stringify({ health })});`, context);
+  return context.result;
+}
+
+test("shared health helper renders unknown, green and red states", () => {
+  assert.equal(healthState(null).state, "unknown");
+  assert.equal(healthState({ ok: true, latency_ms: 12 }).state, "ok");
+  const httpError = healthState({ ok: false, status: "服务端异常", http_status: 503 });
+  assert.equal(httpError.state, "error");
+  assert.equal(httpError.detail, "HTTP 503");
+  const timeout = healthState({ ok: false, status: "请求超时", http_status: null });
+  assert.equal(timeout.detail, "请求超时");
+  const empty = healthState({ ok: false, status: "响应为空", http_status: 200 });
+  assert.equal(empty.detail, "响应为空");
+});
+
+test("API cards use alias/model/base URL hierarchy", () => {
+  const card = source.match(/function nodeCardHtml\(node\)[\s\S]*?\n}\n\nfunction nodeRowHtml/);
+  assert.ok(card, "node card renderer must exist");
+  assert.match(card[0], /card-model/);
+  assert.match(card[0], /card-base-url/);
+  assert.doesNotMatch(card[0], /provider-line/);
+});

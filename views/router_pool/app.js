@@ -164,6 +164,43 @@ function providerId(node) {
   return node.provider_id || `multi_api_router:${node.id}`;
 }
 
+function healthInfo(node) {
+  const health = node && node.health;
+  if (!health || typeof health !== "object") {
+    return { state: "unknown", label: "未检测", detail: "", title: "尚未执行健康检查" };
+  }
+  if (health.ok === true) {
+    const latency = Number(health.latency_ms || 0);
+    return {
+      state: "ok",
+      label: "正常",
+      detail: latency > 0 ? `${latency}ms` : "",
+      title: health.status || "正常",
+    };
+  }
+  const statusCode = Number(health.http_status || 0);
+  const detail = statusCode >= 400
+    ? `HTTP ${statusCode}`
+    : (health.status || "异常");
+  return {
+    state: "error",
+    label: "异常",
+    detail,
+    title: [health.status, health.error_type].filter(Boolean).join(" · ") || detail,
+  };
+}
+
+function healthBadgeHtml(node) {
+  const info = healthInfo(node);
+  const dotClass = info.state === "ok" ? "ok" : info.state === "error" ? "off" : "";
+  return `
+    <span class="health-line" title="${escapeHtml(info.title || info.detail || info.label)}">
+      <span class="dot ${dotClass}"></span>
+      <span class="muted">${escapeHtml(info.label)}${info.detail ? ` · ${escapeHtml(info.detail)}` : ""}</span>
+    </span>
+  `;
+}
+
 async function load() {
   try {
     state = await bridge.apiGet("pool");
@@ -237,19 +274,17 @@ function nodeCardHtml(node) {
       <div class="card-head">
         <div>
           <h3>${escapeHtml(node.name || node.id)}</h3>
-          <code>${escapeHtml(node.id)}</code>
+          <p class="card-model">${escapeHtml(node.model || "未填写模型")}</p>
         </div>
         <span class="badge">${escapeHtml(node.api_type_label || API_TYPE_LABELS[node.api_type] || node.api_type)}</span>
       </div>
-      <p class="card-model">${escapeHtml(node.model || "未填写模型")}</p>
+      <p class="card-base-url">${escapeHtml(node.base_url || "未填写 API Base")}</p>
       <div class="badge-row">
-        <span class="dot ${node.enabled ? "ok" : "off"}"></span>
-        <span class="muted">${node.enabled ? "连接可用" : "配置不完整"}</span>
+        ${healthBadgeHtml(node)}
         <span class="chip">${node.api_key_present ? "Key 已保存" : "未保存 Key"}</span>
         <span class="chip">${escapeHtml(node.capability_label || capabilityLabel(node.capabilities))}</span>
         ${groups}
       </div>
-      <p class="provider-line">Provider ID：<code>${escapeHtml(providerId(node))}</code></p>
       <div class="card-actions">${nodeActionsHtml(node)}</div>
     </article>
   `;
@@ -263,13 +298,14 @@ function nodeRowHtml(node) {
     <div class="api-row" data-node-id="${escapeHtml(node.id)}">
       <div class="api-row-main">
         <strong>${escapeHtml(node.name || node.id)}</strong>
-        <code>${escapeHtml(node.id)}</code>
+        <span class="api-row-model">${escapeHtml(node.model || "未填写模型")}</span>
+        <small class="api-row-base">${escapeHtml(node.base_url || "未填写 API Base")}</small>
       </div>
       <div class="api-row-meta">
         <span class="badge">${escapeHtml(node.api_type_label || API_TYPE_LABELS[node.api_type] || node.api_type)}</span>
-        <span class="muted">${escapeHtml(node.model || "未填写模型")}</span>
+        ${healthBadgeHtml(node)}
+        <div class="badge-row">${groups}</div>
       </div>
-      <div class="badge-row">${groups}</div>
       <div class="api-row-actions">${nodeActionsHtml(node)}</div>
     </div>
   `;
@@ -319,7 +355,7 @@ function renderGroupList() {
         <div class="card-head">
           <div>
             <h3><span class="group-number">#${escapeHtml(group.number)}</span> ${escapeHtml(group.name)}</h3>
-            <code>${escapeHtml(group.provider_id)}</code>
+            <p class="card-model">${isTimeSlot ? "时段路由组" : "标准路由组"}${group.default ? " · 默认入口" : ""}</p>
           </div>
           <div class="badge-stack">
             ${group.default ? '<span class="badge strong">默认路由</span>' : ""}
@@ -338,7 +374,6 @@ function renderGroupList() {
                <span class="chip">总预算 ${escapeHtml(policy.total_budget_seconds ?? "-")}s</span>
                <span class="chip">重试 ${escapeHtml(policy.retry_count_per_node ?? 0)} 次</span>`}
         </div>
-        <p class="provider-line">Provider ID：<code>${escapeHtml(group.provider_id)}</code></p>
         <div class="card-actions">
           <button class="button secondary" type="button" data-action="edit">编辑组</button>
         </div>
@@ -601,6 +636,7 @@ function resetNodeForm(node = null) {
   $("#node-provider-preview").textContent = node
     ? `Provider ID：${providerId(node)}`
     : "Provider ID：保存后生成 multi_api_router:api_upstream_N";
+  resetModelPicker();
   applyCapabilitiesForType();
 }
 
@@ -666,6 +702,57 @@ function collectPolicy() {
   }
   policy.empty_response_degrade = $("#empty-response-degrade").checked;
   return policy;
+}
+
+function resetModelPicker() {
+  $("#node-model-options").hidden = true;
+  $("#node-model-options").innerHTML = "";
+  $("#node-model-hint").textContent = "可手动填写，或从当前 API 的模型列表点选。";
+}
+
+async function fetchModels() {
+  const apiBase = $("#node-base-url").value.trim();
+  const apiKey = $("#node-api-key").value;
+  const button = $("#node-fetch-models");
+  const select = $("#node-model-options");
+  const hint = $("#node-model-hint");
+  if (!apiBase) {
+    showToast("请先填写 API Base", true);
+    return;
+  }
+  if (!apiKey && !editingNode) {
+    showToast("请先填写 API Key", true);
+    return;
+  }
+  button.disabled = true;
+  hint.textContent = "正在获取模型列表…";
+  try {
+    const payload = { api_base: apiBase, api_key: apiKey };
+    if (editingNode) payload.node_id = editingNode.id;
+    const data = await bridge.apiPost("upstreams/models", payload);
+    const models = Array.isArray(data.models) ? data.models : [];
+    if (!models.length) {
+      select.hidden = true;
+      hint.textContent = "接口没有返回可用模型。";
+      showToast("没有获取到模型", true);
+      return;
+    }
+    select.innerHTML = '<option value="">选择模型（共 ' + models.length + " 个）</option>"
+      + models.map((model) => (
+        `<option value="${escapeHtml(model)}">${escapeHtml(model)}</option>`
+      )).join("");
+    select.hidden = false;
+    hint.textContent = data.truncated
+      ? `已显示前 ${models.length} 个模型。`
+      : `共 ${models.length} 个模型，点选后填入模型 ID。`;
+    showToast(`已获取 ${models.length} 个模型`);
+  } catch (error) {
+    select.hidden = true;
+    hint.textContent = error.message || "获取模型列表失败，请检查 API Base、Key 和网络。";
+    showToast(error.message || "获取模型列表失败", true);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function saveNode(event) {
@@ -818,6 +905,11 @@ async function testNode(node) {
   try {
     const response = await bridge.apiPost("pool/node/test", { id: node.id });
     const result = response.result || {};
+    if (response.node && response.node.id) {
+      const index = state.nodes.findIndex((item) => item.id === response.node.id);
+      if (index >= 0) state.nodes[index] = response.node;
+      renderPublicList();
+    }
     const ok = Boolean(result.ok);
     showToast(
       ok
@@ -985,6 +1077,24 @@ $("#slot-timezone-offset").addEventListener("change", () => {
   validateScheduleUi();
 });
 $("#node-api-type").addEventListener("change", applyCapabilitiesForType);
+$("#node-fetch-models").addEventListener("click", fetchModels);
+$("#node-model-options").addEventListener("change", (event) => {
+  if (event.target.value) {
+    $("#node-model").value = event.target.value;
+    $("#node-model-hint").textContent = `已选择模型：${event.target.value}`;
+  }
+});
+for (const selector of ["#node-base-url", "#node-api-key"]) {
+  $(selector).addEventListener("input", () => {
+    $("#node-model-options").hidden = true;
+  });
+}
+$("#legacy-entry-button").addEventListener("click", () => {
+  $("#legacy-notice").hidden = false;
+});
+$("#legacy-notice-close").addEventListener("click", () => {
+  $("#legacy-notice").hidden = true;
+});
 $("#new-node-button").addEventListener("click", () => {
   resetNodeForm();
   nodeDialog.showModal();
