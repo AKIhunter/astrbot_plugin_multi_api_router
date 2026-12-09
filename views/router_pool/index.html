@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>公共池与路由组</title>
-    <link rel="stylesheet" href="./style.css?v=1.5.1" />
+    <link rel="stylesheet" href="./style.css?v=1.5.3" />
   </head>
   <body>
     <header class="topbar">
@@ -243,11 +243,25 @@
       </form>
     </dialog>
 
+    <dialog id="confirm-dialog" class="dialog">
+      <form method="dialog" class="dialog-card confirm-card">
+        <div class="dialog-head">
+          <h2>确认删除</h2>
+        </div>
+        <p class="dialog-hint" id="confirm-message">确认删除这个路由组？</p>
+        <div class="dialog-actions">
+          <span class="spacer"></span>
+          <button class="button secondary" type="submit" value="cancel">取消</button>
+          <button class="button danger" type="submit" value="confirm">确认删除</button>
+        </div>
+      </form>
+    </dialog>
+
     <div class="toast" id="toast" hidden></div>
     <div class="save-bar" id="save-bar" hidden>
       <span id="save-bar-text">更改已自动保存并生效</span>
       <button class="button secondary small" type="button" id="save-bar-dismiss">知道了</button>
     </div>
-    <script type="module" src="./app.js?v=1.5.1"></script>
+    <script type="module" src="./app.js?v=1.5.3"></script>
   </body>
 </html>

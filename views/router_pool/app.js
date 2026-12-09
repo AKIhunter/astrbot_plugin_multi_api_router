@@ -745,7 +745,19 @@ async function saveGroup(event) {
 
 async function deleteGroup() {
   if (!editingGroup || !editingGroup.deletable) return;
-  if (!window.confirm(`确认删除路由组 #${editingGroup.number}「${editingGroup.name}」？`)) return;
+  const message = `确认删除路由组 #${editingGroup.number}「${editingGroup.name}」？`;
+  const dialog = $("#confirm-dialog");
+  $("#confirm-message").textContent = message;
+  dialog.returnValue = "";
+  dialog.showModal();
+  const confirmed = await new Promise((resolve) => {
+    dialog.addEventListener(
+      "close",
+      () => resolve(dialog.returnValue === "confirm"),
+      { once: true },
+    );
+  });
+  if (!confirmed) return;
   try {
     await bridge.apiPost("pool/group/delete", { group_id: editingGroup.id });
     groupDialog.close();
