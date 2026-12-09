@@ -12,12 +12,15 @@ import json
 import os
 import re
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
 SCHEMA_VERSION = 2
 MIGRATION_VERSION = 1
+KEY_STORAGE_VERSION = 1
+KEY_STORAGE_CONFIG_REF = 1
+KEY_STORAGE_INLINE = 2
 MODEL_FILENAME = "router_model.json"
 BACKUP_DIRNAME = "backups"
 
@@ -26,6 +29,9 @@ DEFAULT_GROUP_NUMBER = 1
 GROUP_STANDARD = "standard"
 GROUP_TIME_SLOT = "time_slot"
 GROUP_TYPES = {GROUP_STANDARD, GROUP_TIME_SLOT}
+TIMEZONE_MODE_LOCAL = "local"
+TIMEZONE_MODE_OFFSET = "offset"
+TIMEZONE_MODES = {TIMEZONE_MODE_LOCAL, TIMEZONE_MODE_OFFSET}
 
 CHAT_COMPATIBLE_TYPES = {"chat", "image_to_text", "multimodal"}
 API_TYPE_LABELS = {
@@ -115,6 +121,7 @@ POLICY_INT_BOUNDS = {
     "max_output_tokens": (1, 131072),
 }
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+END_TIME_RE = re.compile(r"^(24:00|([01]\d|2[0-3]):([0-5]\d))$")
 
 
 def _now_iso() -> str:
@@ -141,6 +148,7 @@ def empty_model() -> dict:
     return {
         "schema_version": SCHEMA_VERSION,
         "migration_version": 0,
+        "key_storage_version": KEY_STORAGE_VERSION,
         "default_group_id": "",
         "nodes": [],
         "groups": [],
@@ -349,7 +357,8 @@ def groups_for_node(model: Mapping, node_id: str) -> list[dict]:
             isinstance(item, dict) and str(item.get("api_id")) == node_id
             for item in group.get("schedule") or []
         )
-        if in_members or in_schedule:
+        is_default_for_slot = str(group.get("default_api_id") or "") == node_id
+        if in_members or in_schedule or is_default_for_slot:
             result.append({
                 "id": group.get("id"),
                 "number": group.get("number"),
@@ -359,11 +368,8 @@ def groups_for_node(model: Mapping, node_id: str) -> list[dict]:
     return result
 
 
-def resolve_api_key(node: Mapping, config: Mapping | None) -> str:
-    """解析节点 Key：支持内联值和 config://upstream_N.api_key 引用。"""
-    inline = _safe_text(node.get("api_key"))
-    if inline:
-        return inline
+def _resolve_config_ref(node: Mapping, config: Mapping | None) -> str:
+    """解析 v1 的 config://upstream_N.api_key 引用。"""
     ref = _safe_text(node.get("api_key_ref"))
     if not ref.startswith("config://"):
         return ""
@@ -378,6 +384,42 @@ def resolve_api_key(node: Mapping, config: Mapping | None) -> str:
         return ""
     key_name = field or "api_key"
     return _safe_text(raw.get(key_name), 2048)
+
+
+class ApiKeyResolver:
+    """统一密钥读取层。
+
+    v1 只读取旧配置引用，不复制明文；后续可以在这里整体切换到复制/加密
+    存储，而不改 Provider 与迁移逻辑。解析结果只用于构造上游客户端，不打
+    印、不写日志、不回传页面。
+    """
+
+    def __init__(
+        self,
+        config: Mapping | None,
+        storage_version: int | None = KEY_STORAGE_VERSION,
+    ):
+        self.config = config if isinstance(config, Mapping) else {}
+        try:
+            self.storage_version = int(
+                storage_version if storage_version is not None else KEY_STORAGE_VERSION
+            )
+        except (TypeError, ValueError):
+            self.storage_version = KEY_STORAGE_VERSION
+
+    def resolve(self, node: Mapping) -> str:
+        if self.storage_version == KEY_STORAGE_CONFIG_REF:
+            return _resolve_config_ref(node, self.config)
+        if self.storage_version == KEY_STORAGE_INLINE:
+            return _safe_text(node.get("api_key"))
+        raise ValueError(
+            f"不支持的 key_storage_version: {self.storage_version}"
+        )
+
+
+def resolve_api_key(node: Mapping, config: Mapping | None) -> str:
+    """兼容旧调用名；新代码统一使用 ApiKeyResolver。"""
+    return ApiKeyResolver(config).resolve(node)
 
 
 def _route_member_order(node: Mapping, slot_priority: Mapping[int, int]) -> tuple:
@@ -398,6 +440,13 @@ def migrate_legacy_config(
     model = deepcopy(existing_model) if isinstance(existing_model, Mapping) else empty_model()
     model.setdefault("schema_version", SCHEMA_VERSION)
     model.setdefault("migration_version", 0)
+    try:
+        storage_version = int(model.get("key_storage_version", KEY_STORAGE_VERSION))
+    except (TypeError, ValueError):
+        storage_version = KEY_STORAGE_VERSION
+    if storage_version not in {KEY_STORAGE_CONFIG_REF, KEY_STORAGE_INLINE}:
+        storage_version = KEY_STORAGE_VERSION
+    model["key_storage_version"] = storage_version
     model.setdefault("nodes", [])
     model.setdefault("groups", [])
     model["nodes"] = [
@@ -673,6 +722,64 @@ def _validate_members(model: Mapping, members: Any) -> list[dict]:
     return sorted(result, key=lambda row: (row["order"], row["api_id"]))
 
 
+def parse_hhmm(value: Any, *, allow_end_of_day: bool = False) -> int | None:
+    text = _safe_text(value, 5)
+    if allow_end_of_day and text == "24:00":
+        return 1440
+    match = TIME_RE.fullmatch(text)
+    if not match:
+        return None
+    return int(match.group(1)) * 60 + int(match.group(2))
+
+
+def time_range_segments(start: int, end: int) -> list[tuple[int, int]]:
+    """把左闭右开区间拆成不跨午夜的线性段，便于重叠检测。"""
+    if start < end:
+        return [(start, end)]
+    if start > end:
+        return [(start, 1440), (0, end)]
+    return []
+
+
+def time_ranges_overlap(start_a: int, end_a: int, start_b: int, end_b: int) -> bool:
+    for seg_a_start, seg_a_end in time_range_segments(start_a, end_a):
+        for seg_b_start, seg_b_end in time_range_segments(start_b, end_b):
+            if seg_a_start < seg_b_end and seg_b_start < seg_a_end:
+                return True
+    return False
+
+
+def format_utc_offset(minutes: int) -> str:
+    sign = "+" if minutes >= 0 else "-"
+    absolute = abs(int(minutes))
+    return f"UTC{sign}{absolute // 60:02d}:{absolute % 60:02d}"
+
+
+def server_timezone_info() -> dict:
+    now = datetime.now().astimezone()
+    offset_minutes = int(now.utcoffset().total_seconds() // 60) if now.utcoffset() else 0
+    return {
+        "name": now.tzname() or "服务器本地",
+        "offset_minutes": offset_minutes,
+        "label": f"服务器本地 {format_utc_offset(offset_minutes)}",
+    }
+
+
+def timezone_for(mode: Any, offset_minutes: Any = 0):
+    kind = _safe_text(mode, 16) or TIMEZONE_MODE_LOCAL
+    if kind == TIMEZONE_MODE_OFFSET:
+        return timezone(timedelta(minutes=_bounded_int(offset_minutes, 0, -720, 840)))
+    return datetime.now().astimezone().tzinfo
+
+
+def timezone_label(mode: Any, offset_minutes: Any = 0) -> str:
+    kind = _safe_text(mode, 16) or TIMEZONE_MODE_LOCAL
+    if kind == TIMEZONE_MODE_OFFSET:
+        return f"UTC{format_utc_offset(_bounded_int(offset_minutes, 0, -720, 840))[3:]}"
+    info = server_timezone_info()
+    return f"服务器本地（{info['name']}，{format_utc_offset(info['offset_minutes'])}）"
+
+
 def _validate_schedule(model: Mapping, schedule: Any) -> list[dict]:
     if schedule is None:
         return []
@@ -680,6 +787,7 @@ def _validate_schedule(model: Mapping, schedule: Any) -> list[dict]:
         raise ValueError("schedule 必须是数组")
     node_ids = set(_node_id_set(model))
     result = []
+    seen_ids: set[str] = set()
     for index, item in enumerate(schedule):
         if not isinstance(item, Mapping):
             raise ValueError(f"schedule[{index}] 必须是对象")
@@ -688,11 +796,17 @@ def _validate_schedule(model: Mapping, schedule: Any) -> list[dict]:
             raise ValueError(f"schedule[{index}] 引用了不存在的 API: {api_id}")
         start = _safe_text(item.get("start"), 5)
         end = _safe_text(item.get("end"), 5)
-        if not TIME_RE.fullmatch(start) or not TIME_RE.fullmatch(end):
+        if not TIME_RE.fullmatch(start) or not END_TIME_RE.fullmatch(end):
             raise ValueError(
-                f"schedule[{index}] 的 start/end 必须是 HH:MM；"
-                "跨天、时区、重叠和星期规则待确认，本次不解释"
+                f"schedule[{index}] 的 start 必须是 00:00–23:59，"
+                "end 必须是 00:00–24:00"
             )
+        start_minutes = parse_hhmm(start)
+        end_minutes = parse_hhmm(end, allow_end_of_day=True)
+        if start_minutes is None or end_minutes is None:
+            raise ValueError(f"schedule[{index}] 的时间格式无效")
+        if start_minutes == end_minutes:
+            raise ValueError(f"schedule[{index}] 的开始和结束时间不能相同")
         days = item.get("days")
         if days is None:
             days = []
@@ -708,14 +822,40 @@ def _validate_schedule(model: Mapping, schedule: Any) -> list[dict]:
                 raise ValueError(f"schedule[{index}] 的 days 必须在 0 到 6 之间")
             if value not in normalized_days:
                 normalized_days.append(value)
+        slot_id = _safe_text(item.get("id"), 32) or f"slot_{index + 1}"
+        if slot_id in seen_ids:
+            raise ValueError(f"schedule[{index}] 的时间段 ID 重复: {slot_id}")
+        seen_ids.add(slot_id)
         result.append({
-            "id": _safe_text(item.get("id"), 32) or f"slot_{index + 1}",
+            "id": slot_id,
             "api_id": api_id,
             "start": start,
             "end": end,
             "days": sorted(normalized_days),
             "enabled": bool(item.get("enabled", True)),
         })
+    enabled_ranges = [
+        (
+            parse_hhmm(item["start"]),
+            parse_hhmm(item["end"], allow_end_of_day=True),
+            item["id"],
+            item["start"],
+            item["end"],
+        )
+        for item in result
+        if item["enabled"]
+    ]
+    for left in range(len(enabled_ranges)):
+        for right in range(left + 1, len(enabled_ranges)):
+            start_a, end_a, id_a, text_a_start, text_a_end = enabled_ranges[left]
+            start_b, end_b, id_b, text_b_start, text_b_end = enabled_ranges[right]
+            if start_a is None or end_a is None or start_b is None or end_b is None:
+                continue
+            if time_ranges_overlap(start_a, end_a, start_b, end_b):
+                raise ValueError(
+                    f"时段重叠，禁止保存：{id_a}（{text_a_start}-{text_a_end}）"
+                    f" 与 {id_b}（{text_b_start}-{text_b_end}）"
+                )
     return result
 
 
@@ -734,8 +874,11 @@ def create_group(model: dict, name: Any, group_type: Any = GROUP_STANDARD) -> di
         "type": kind,
         "default": False,
         "members": [],
-        "policy": new_group_policy() if kind == GROUP_STANDARD else {},
+        "policy": new_group_policy(),
         "schedule": [],
+        "default_api_id": "",
+        "timezone_mode": TIMEZONE_MODE_LOCAL,
+        "timezone_offset_minutes": 0,
         "created_at": _now_iso(),
         "updated_at": _now_iso(),
     }
@@ -774,16 +917,44 @@ def update_group(model: dict, group_id: str, payload: Mapping) -> dict:
         group["name"] = DEFAULT_GROUP_NAME
     if "members" in payload:
         if group.get("type") == GROUP_TIME_SLOT:
-            raise ValueError("时段组不使用 members；请编辑时间段")
+            raise ValueError("时段组不使用 members；请编辑时间段和默认 API")
         group["members"] = _validate_members(model, payload.get("members"))
     if "policy" in payload:
-        if group.get("type") == GROUP_TIME_SLOT:
-            raise ValueError("时段组没有降级/重试策略")
         group["policy"] = validate_policy(payload.get("policy"), group.get("policy"))
     if "schedule" in payload:
         if group.get("type") != GROUP_TIME_SLOT:
             raise ValueError("只有时段组可以编辑 schedule")
         group["schedule"] = _validate_schedule(model, payload.get("schedule"))
+    if "default_api_id" in payload:
+        if group.get("type") != GROUP_TIME_SLOT:
+            raise ValueError("只有时段组可以设置默认 API")
+        group["default_api_id"] = _safe_text(payload.get("default_api_id"), 128)
+    if "timezone_mode" in payload:
+        if group.get("type") != GROUP_TIME_SLOT:
+            raise ValueError("只有时段组可以设置时区")
+        mode = _safe_text(payload.get("timezone_mode"), 16) or TIMEZONE_MODE_LOCAL
+        if mode not in TIMEZONE_MODES:
+            raise ValueError(f"时区模式无效，可选值: {sorted(TIMEZONE_MODES)}")
+        group["timezone_mode"] = mode
+    if "timezone_offset_minutes" in payload:
+        if group.get("type") != GROUP_TIME_SLOT:
+            raise ValueError("只有时段组可以设置时区偏移")
+        group["timezone_offset_minutes"] = _bounded_int(
+            payload.get("timezone_offset_minutes"), 0, -720, 840
+        )
+    if group.get("type") == GROUP_TIME_SLOT:
+        default_api_id = _safe_text(group.get("default_api_id"), 128)
+        if not default_api_id or default_api_id not in set(_node_id_set(model)):
+            raise ValueError("时段组必须设置一个存在的默认 API")
+        group["default_api_id"] = default_api_id
+        group["timezone_mode"] = _safe_text(
+            group.get("timezone_mode"), 16
+        ) or TIMEZONE_MODE_LOCAL
+        group["timezone_offset_minutes"] = _bounded_int(
+            group.get("timezone_offset_minutes"), 0, -720, 840
+        )
+        group.setdefault("policy", new_group_policy())
+        group.setdefault("members", [])
     group["updated_at"] = _now_iso()
     model["updated_at"] = _now_iso()
     return group

@@ -4,6 +4,7 @@ import asyncio
 import types
 import unittest
 from copy import deepcopy
+from datetime import datetime, timezone
 
 import main as router_module
 import router_pool
@@ -43,10 +44,18 @@ def policy(**overrides) -> dict:
     return base
 
 
-def make_model(members, *, group_type="standard", group_policy=None, schedule=None):
+def make_model(
+    members,
+    *,
+    group_type="standard",
+    group_policy=None,
+    schedule=None,
+    default_api_id="",
+):
     return {
         "schema_version": 2,
         "migration_version": 1,
+        "key_storage_version": 1,
         "default_group_id": "group_1",
         "nodes": [node(slot) for slot in range(1, 6)],
         "groups": [
@@ -57,8 +66,11 @@ def make_model(members, *, group_type="standard", group_policy=None, schedule=No
                 "type": group_type,
                 "default": True,
                 "members": members,
-                "policy": {} if group_type == "time_slot" else (group_policy or policy()),
+                "policy": group_policy or policy(),
                 "schedule": schedule or [],
+                "default_api_id": default_api_id,
+                "timezone_mode": "local",
+                "timezone_offset_minutes": 0,
                 "created_at": "",
                 "updated_at": "",
             }
@@ -66,6 +78,15 @@ def make_model(members, *, group_type="standard", group_policy=None, schedule=No
         "created_at": "",
         "updated_at": "",
     }
+
+
+def reply(text: str = "ok"):
+    return types.SimpleNamespace(
+        role="assistant",
+        completion_text=text,
+        tools_call_name=None,
+        result_chain=None,
+    )
 
 
 def group_members(*slots, enabled=True):
@@ -221,23 +242,220 @@ class GroupProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("不在 degrade_on 内", str(ctx.exception))
         self.assertEqual(calls, ["api_upstream_1"])
 
-    async def test_time_slot_group_entry_reports_pending_without_routing(self):
-        model = make_model(
+    def time_slot_model(self, *, schedule=None, default_api_id="api_upstream_2", **policy_overrides):
+        return make_model(
             [],
             group_type="time_slot",
-            schedule=[{
+            group_policy=policy(**policy_overrides),
+            schedule=schedule if schedule is not None else [{
                 "id": "slot_1",
                 "api_id": "api_upstream_1",
                 "start": "08:00",
                 "end": "20:00",
-                "days": [1, 2, 3, 4, 5],
+                "days": [],
                 "enabled": True,
             }],
+            default_api_id=default_api_id,
         )
-        provider = self.build_provider(model)
-        with self.assertRaises(router_module.TimeSlotGroupPending) as ctx:
+
+    async def test_time_slot_hit_calls_slot_once_without_retry(self):
+        provider = self.build_provider(self.time_slot_model())
+        provider._time_slot_now = lambda: datetime(
+            2026, 12, 9, 9, 0, tzinfo=timezone.utc
+        )
+        calls = []
+
+        async def fake_call(_self, upstream, **kwargs):
+            calls.append(upstream.api_id)
+            return reply("slot")
+
+        provider._call_once = types.MethodType(fake_call, provider)
+        result = await provider.text_chat(prompt="hello")
+        self.assertEqual(result.completion_text, "slot")
+        self.assertEqual(calls, ["api_upstream_1"])
+
+    async def test_time_slot_failure_falls_back_to_default_once(self):
+        provider = self.build_provider(self.time_slot_model())
+        provider._time_slot_now = lambda: datetime(
+            2026, 12, 9, 9, 0, tzinfo=timezone.utc
+        )
+        calls = []
+
+        async def fake_call(_self, upstream, **kwargs):
+            calls.append(upstream.api_id)
+            if upstream.api_id == "api_upstream_1":
+                raise TimeoutError("fixture timeout")
+            return reply("default")
+
+        provider._call_once = types.MethodType(fake_call, provider)
+        result = await provider.text_chat(prompt="hello")
+        self.assertEqual(result.completion_text, "default")
+        self.assertEqual(calls, ["api_upstream_1", "api_upstream_2"])
+
+    async def test_time_slot_no_hit_calls_default_directly(self):
+        provider = self.build_provider(self.time_slot_model())
+        provider._time_slot_now = lambda: datetime(
+            2026, 12, 9, 21, 0, tzinfo=timezone.utc
+        )
+        calls = []
+
+        async def fake_call(_self, upstream, **kwargs):
+            calls.append(upstream.api_id)
+            return reply("default")
+
+        provider._call_once = types.MethodType(fake_call, provider)
+        result = await provider.text_chat(prompt="hello")
+        self.assertEqual(result.completion_text, "default")
+        self.assertEqual(calls, ["api_upstream_2"])
+
+    async def test_time_slot_no_schedule_calls_default_directly(self):
+        provider = self.build_provider(self.time_slot_model(schedule=[]))
+        provider._time_slot_now = lambda: datetime(
+            2026, 12, 9, 12, 0, tzinfo=timezone.utc
+        )
+        calls = []
+
+        async def fake_call(_self, upstream, **kwargs):
+            calls.append(upstream.api_id)
+            return reply("default")
+
+        provider._call_once = types.MethodType(fake_call, provider)
+        result = await provider.text_chat(prompt="hello")
+        self.assertEqual(result.completion_text, "default")
+        self.assertEqual(calls, ["api_upstream_2"])
+
+    async def test_time_slot_empty_response_switch(self):
+        provider = self.build_provider(self.time_slot_model())
+        provider._time_slot_now = lambda: datetime(
+            2026, 12, 9, 9, 0, tzinfo=timezone.utc
+        )
+        calls = []
+
+        async def fake_call(_self, upstream, **kwargs):
+            calls.append(upstream.api_id)
+            if upstream.api_id == "api_upstream_1":
+                return blank_response()
+            return reply("default")
+
+        provider._call_once = types.MethodType(fake_call, provider)
+        result = await provider.text_chat(prompt="hello")
+        self.assertEqual(result.completion_text, "")
+        self.assertEqual(calls, ["api_upstream_1"])
+
+        calls.clear()
+        enabled = self.build_provider(
+            self.time_slot_model(empty_response_degrade=True)
+        )
+        enabled._time_slot_now = lambda: datetime(
+            2026, 12, 9, 9, 0, tzinfo=timezone.utc
+        )
+        enabled._call_once = types.MethodType(fake_call, enabled)
+        result = await enabled.text_chat(prompt="hello")
+        self.assertEqual(result.completion_text, "default")
+        self.assertEqual(calls, ["api_upstream_1", "api_upstream_2"])
+
+    async def test_time_slot_default_retries_then_errors_without_other_nodes(self):
+        provider = self.build_provider(self.time_slot_model(retry_count_per_node=1))
+        provider._time_slot_now = lambda: datetime(
+            2026, 12, 9, 21, 0, tzinfo=timezone.utc
+        )
+        calls = []
+
+        async def fake_call(_self, upstream, **kwargs):
+            calls.append(upstream.api_id)
+            raise TimeoutError("fixture timeout")
+
+        provider._call_once = types.MethodType(fake_call, provider)
+        with self.assertRaises(RuntimeError):
             await provider.text_chat(prompt="hello")
-        self.assertIn("执行规则尚未确认", str(ctx.exception))
+        self.assertEqual(calls, ["api_upstream_2", "api_upstream_2"])
+
+    async def test_time_slot_budget_exhausted_after_slot_failure(self):
+        provider = self.build_provider(self.time_slot_model(
+            per_try_timeout_seconds=1,
+            total_budget_seconds=2,
+            retry_count_per_node=0,
+        ))
+        provider._time_slot_now = lambda: datetime(
+            2026, 12, 9, 9, 0, tzinfo=timezone.utc
+        )
+        calls = []
+
+        async def fake_call(_self, upstream, **kwargs):
+            calls.append(upstream.api_id)
+            await asyncio.sleep(1.05)
+            raise TimeoutError("fixture timeout")
+
+        provider._call_once = types.MethodType(fake_call, provider)
+        with self.assertRaises(router_module.GroupBudgetExhausted):
+            await provider.text_chat(prompt="hello")
+        self.assertEqual(calls, ["api_upstream_1"])
+
+    async def test_time_slot_weekday_is_explicitly_unsupported(self):
+        weekday = self.build_provider(self.time_slot_model(schedule=[{
+            "id": "slot_1", "api_id": "api_upstream_1",
+            "start": "08:00", "end": "20:00", "days": [1], "enabled": True,
+        }]))
+        weekday._time_slot_now = lambda: datetime(
+            2026, 12, 9, 9, 0, tzinfo=timezone.utc
+        )
+        with self.assertRaises(router_module.TimeSlotGroupPending) as ctx:
+            await weekday.text_chat(prompt="hello")
+        self.assertIn("工作日/周末规则待确认", str(ctx.exception))
+
+    async def test_time_slot_cross_day_hit_and_end_boundary(self):
+        provider = self.build_provider(self.time_slot_model(schedule=[{
+            "id": "slot_1", "api_id": "api_upstream_1",
+            "start": "22:00", "end": "08:00", "days": [], "enabled": True,
+        }]))
+        calls = []
+
+        async def fake_call(_self, upstream, **kwargs):
+            calls.append(upstream.api_id)
+            return reply("slot" if upstream.api_id == "api_upstream_1" else "default")
+
+        provider._call_once = types.MethodType(fake_call, provider)
+        provider._time_slot_now = lambda: datetime(
+            2026, 12, 9, 23, 0, tzinfo=timezone.utc
+        )
+        result = await provider.text_chat(prompt="hello")
+        self.assertEqual(result.completion_text, "slot")
+        provider._time_slot_now = lambda: datetime(
+            2026, 12, 10, 7, 59, tzinfo=timezone.utc
+        )
+        result = await provider.text_chat(prompt="hello")
+        self.assertEqual(result.completion_text, "slot")
+        # 08:00 是右开边界，不命中，直接走默认。
+        provider._time_slot_now = lambda: datetime(
+            2026, 12, 10, 8, 0, tzinfo=timezone.utc
+        )
+        result = await provider.text_chat(prompt="hello")
+        self.assertEqual(result.completion_text, "default")
+        self.assertEqual(calls, ["api_upstream_1", "api_upstream_1", "api_upstream_2"])
+
+    async def test_time_slot_24_hour_slot_and_24_00_boundary(self):
+        provider = self.build_provider(self.time_slot_model(schedule=[{
+            "id": "slot_1", "api_id": "api_upstream_1",
+            "start": "00:00", "end": "24:00", "days": [], "enabled": True,
+        }]))
+        calls = []
+
+        async def fake_call(_self, upstream, **kwargs):
+            calls.append(upstream.api_id)
+            return reply("slot")
+
+        provider._call_once = types.MethodType(fake_call, provider)
+        provider._time_slot_now = lambda: datetime(
+            2026, 12, 9, 23, 59, tzinfo=timezone.utc
+        )
+        result = await provider.text_chat(prompt="hello")
+        self.assertEqual(result.completion_text, "slot")
+        provider._time_slot_now = lambda: datetime(
+            2026, 12, 9, 0, 0, tzinfo=timezone.utc
+        )
+        result = await provider.text_chat(prompt="hello")
+        self.assertEqual(result.completion_text, "slot")
+        self.assertEqual(calls, ["api_upstream_1", "api_upstream_1"])
 
 
 class PoolRegistrationTests(unittest.IsolatedAsyncioTestCase):
@@ -301,11 +519,14 @@ class PoolRegistrationTests(unittest.IsolatedAsyncioTestCase):
             "type": "time_slot",
             "default": False,
             "members": [],
-            "policy": {},
+            "policy": router_pool.new_group_policy(),
             "schedule": [{
                 "id": "slot_1", "api_id": "api_upstream_1",
-                "start": "20:00", "end": "22:00", "days": [], "enabled": True,
+                "start": "20:00", "end": "22:00", "days": [1], "enabled": True,
             }],
+            "default_api_id": "api_upstream_2",
+            "timezone_mode": "local",
+            "timezone_offset_minutes": 0,
             "created_at": "", "updated_at": "",
         })
         plugin, manager = self.build_plugin(model)

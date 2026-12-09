@@ -188,15 +188,40 @@
 
         <section class="editor-section" id="timeslot-editor" hidden>
           <div class="notice">
-            <strong>执行规则待确认</strong>
-            <span>这里只保存时段配置，不写死命中/无命中、跨天、时区、重叠和星期规则。当前该组 Provider 被调用时会明确报“执行规则尚未确认”，不会自动选路。</span>
+            <strong>时段执行规则</strong>
+            <span>命中时段只调该时段 API 一次，失败转默认 API；未命中任何时段直接调默认 API。默认 API 使用组级重试次数和间隔；两者共用组总预算。支持跨天时段（如 22:00–08:00）和 24:00 结束；区间左闭右开，相邻边界不算重叠，跨午夜重叠禁止保存。工作日/周末后续支持。</span>
           </div>
+          <div class="form-grid timeslot-meta-grid">
+            <label class="field">
+              <span>默认 API（必填）</span>
+              <select id="slot-default-api"></select>
+              <small>未命中时段或时段 API 失败时使用。</small>
+            </label>
+            <label class="field">
+              <span>时区</span>
+              <select id="slot-timezone-mode">
+                <option value="local">服务器本地</option>
+                <option value="offset">指定 UTC 偏移</option>
+              </select>
+              <small id="slot-timezone-hint"></small>
+            </label>
+            <label class="field" id="slot-offset-field" hidden>
+              <span>UTC 偏移</span>
+              <select id="slot-timezone-offset"></select>
+            </label>
+            <div class="timezone-now">
+              <span>当前时间</span>
+              <strong id="slot-now-label">-</strong>
+              <small id="slot-timezone-label">-</small>
+            </div>
+          </div>
+          <div class="notice danger-notice" id="schedule-warning" hidden></div>
           <div class="editor-head">
             <h3>时间段</h3>
             <button class="button secondary" type="button" id="schedule-add">添加时间段</button>
           </div>
           <div class="schedule-list" id="schedule-list"></div>
-          <p class="panel-hint">星期、起止时间、绑定 API 都会原样保存；跨天和重叠规则等待补充。时段组没有重试/降级策略。</p>
+          <p class="panel-hint">星期勾选是扩展位：工作日/周末后续支持；勾选后保存会提示“暂不支持执行”，不会静默按错误语义运行。开始时间 00:00–23:59，结束时间 00:00–24:00。</p>
         </section>
 
         <div class="dialog-actions">

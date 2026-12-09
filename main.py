@@ -806,6 +806,12 @@ class MultiApiRouterProvider(Provider):
         """
         self.router_model = self._resolve_pool_model(original_config, plugin_config)
         self._plugin_config_for_keys = plugin_config
+        self.key_resolver = router_pool.ApiKeyResolver(
+            plugin_config,
+            self.router_model.get(
+                "key_storage_version", router_pool.KEY_STORAGE_VERSION
+            ),
+        )
         self.failure_threshold = 0
         self.cooldown_seconds = 0
         self.max_image_bytes = self._bounded_int(
@@ -837,6 +843,11 @@ class MultiApiRouterProvider(Provider):
         self.degrade_on: set[str] = set()
         self.group_max_nodes = 1
         self.group_max_attempts = 1
+        self.time_slot_default_api_id = ""
+        self.time_slot_timezone_mode = router_pool.TIMEZONE_MODE_LOCAL
+        self.time_slot_timezone_offset_minutes = 0
+        self.time_slot_default_upstream: UpstreamState | None = None
+        self.time_slot_upstreams: dict[str, UpstreamState] = {}
         self.standalone_hard_cap_enabled = bool(
             plugin_config.get("standalone_hard_timeout_enabled", False)
         )
@@ -860,6 +871,15 @@ class MultiApiRouterProvider(Provider):
                 }
             self.group = group
             self.group_type = str(group.get("type") or router_pool.GROUP_STANDARD)
+            self.time_slot_default_api_id = str(
+                group.get("default_api_id") or ""
+            ).strip()
+            self.time_slot_timezone_mode = str(
+                group.get("timezone_mode") or router_pool.TIMEZONE_MODE_LOCAL
+            )
+            self.time_slot_timezone_offset_minutes = self._bounded_int(
+                group.get("timezone_offset_minutes"), 0, -720, 840
+            )
             policy = group.get("policy") if isinstance(group.get("policy"), Mapping) else {}
             self.per_try_timeout_seconds = self._read_policy_int(
                 policy, "per_try_timeout_seconds", 45, 1, 600
@@ -976,7 +996,12 @@ class MultiApiRouterProvider(Provider):
         )
         self.set_model(model_name)
         if self.router_mode == ROUTER_MODE_GROUP:
-            self._all_upstreams = self._build_group_upstreams(self.group, plugin_config)
+            if self.group_type == router_pool.GROUP_TIME_SLOT:
+                self._all_upstreams = self._build_time_slot_upstreams(self.group)
+            else:
+                self._all_upstreams = self._build_group_upstreams(
+                    self.group, plugin_config
+                )
         else:
             self._all_upstreams = self._build_node_upstreams(self.node, plugin_config)
         self.upstreams = [
@@ -994,7 +1019,7 @@ class MultiApiRouterProvider(Provider):
             )
             return None
         api_base = str(node.get("base_url") or "").strip().rstrip("/")
-        api_key = router_pool.resolve_api_key(node, self._plugin_config_for_keys)
+        api_key = self.key_resolver.resolve(node)
         model = str(node.get("model") or "").strip()
         if not api_base or not api_key or not model:
             logger.warning(
@@ -1021,6 +1046,28 @@ class MultiApiRouterProvider(Provider):
             self.provider_settings,
         )
 
+    def _upstream_from_node(
+        self, node: Mapping | None, order: int = 0
+    ) -> UpstreamState | None:
+        if node is None or not bool(node.get("enabled", False)):
+            return None
+        client = self._client_for_node(node, self.per_try_timeout_seconds)
+        if client is None:
+            return None
+        api_id = str(node.get("id") or "")
+        capabilities = set(node.get("capabilities") or [])
+        return UpstreamState(
+            name=str(node.get("name") or node.get("model") or api_id),
+            priority=order,
+            supports_tools="tool_use" in capabilities,
+            client=client,
+            slot=int(node.get("legacy_slot") or 0),
+            api_type=str(node.get("api_type") or "chat"),
+            route_enabled=True,
+            api_id=api_id,
+            member_order=order,
+        )
+
     def _build_group_upstreams(
         self, group: Mapping, plugin_config: dict
     ) -> list[UpstreamState]:
@@ -1033,27 +1080,41 @@ class MultiApiRouterProvider(Provider):
             if not bool(member.get("enabled", True)):
                 continue
             api_id = str(member.get("api_id") or "")
-            node = router_pool.find_node(self.router_model, api_id)
-            if node is None or not bool(node.get("enabled", False)):
-                continue
-            client = self._client_for_node(node, self.per_try_timeout_seconds)
-            if client is None:
-                continue
-            capabilities = set(node.get("capabilities") or [])
-            upstreams.append(
-                UpstreamState(
-                    name=str(node.get("name") or node.get("model") or api_id),
-                    priority=int(member.get("order") or 0),
-                    supports_tools="tool_use" in capabilities,
-                    client=client,
-                    slot=int(node.get("legacy_slot") or 0),
-                    api_type=str(node.get("api_type") or "chat"),
-                    route_enabled=True,
-                    api_id=api_id,
-                    member_order=int(member.get("order") or 0),
-                )
+            upstream = self._upstream_from_node(
+                router_pool.find_node(self.router_model, api_id),
+                int(member.get("order") or 0),
             )
+            if upstream is not None:
+                upstreams.append(upstream)
         return upstreams
+
+    def _build_time_slot_upstreams(self, group: Mapping) -> list[UpstreamState]:
+        """构建时段组引用的默认 API 与时段 API；顺序不参与执行。"""
+        upstreams_by_api: dict[str, UpstreamState] = {}
+        schedule = group.get("schedule") if isinstance(group.get("schedule"), list) else []
+        for index, item in enumerate(schedule):
+            if not isinstance(item, Mapping):
+                continue
+            api_id = str(item.get("api_id") or "")
+            if api_id in upstreams_by_api:
+                continue
+            upstream = self._upstream_from_node(
+                router_pool.find_node(self.router_model, api_id),
+                (index + 1) * 10,
+            )
+            if upstream is not None:
+                upstreams_by_api[api_id] = upstream
+        default_id = str(group.get("default_api_id") or "")
+        default_upstream = upstreams_by_api.get(default_id)
+        if default_upstream is None and default_id:
+            default_upstream = self._upstream_from_node(
+                router_pool.find_node(self.router_model, default_id), 0
+            )
+            if default_upstream is not None:
+                upstreams_by_api[default_id] = default_upstream
+        self.time_slot_upstreams = upstreams_by_api
+        self.time_slot_default_upstream = default_upstream
+        return list(upstreams_by_api.values())
 
     def _build_node_upstreams(
         self, node: Mapping, plugin_config: dict
@@ -1704,6 +1765,310 @@ class MultiApiRouterProvider(Provider):
             )
         return await call
 
+    def _time_slot_now(self) -> datetime:
+        tz = router_pool.timezone_for(
+            self.time_slot_timezone_mode,
+            self.time_slot_timezone_offset_minutes,
+        )
+        return datetime.now(tz)
+
+    def _active_time_slot(self, now: datetime) -> dict | None:
+        schedule = self.group.get("schedule") if isinstance(self.group, Mapping) else []
+        enabled = [
+            item for item in schedule or []
+            if isinstance(item, Mapping) and bool(item.get("enabled", True))
+        ]
+        hits = []
+        for item in enabled:
+            if item.get("days"):
+                raise TimeSlotGroupPending(
+                    f"时段组「{self.group.get('name') or self.group_id}」包含星期配置"
+                    f"（{item.get('id')}）；工作日/周末规则待确认，暂不支持执行。"
+                )
+            start = router_pool.parse_hhmm(item.get("start"))
+            end = router_pool.parse_hhmm(
+                item.get("end"), allow_end_of_day=True
+            )
+            if start is None or end is None or start == end:
+                raise TimeSlotGroupPending(
+                    f"时段组「{self.group.get('name') or self.group_id}」的时间段"
+                    f"（{item.get('id')}）格式无效，暂不支持执行。"
+                )
+            now_minutes = now.hour * 60 + now.minute
+            if start < end:
+                hit = start <= now_minutes < end
+            else:
+                # 跨天：22:00–08:00 = [22:00, 24:00) ∪ [00:00, 08:00)
+                hit = now_minutes >= start or now_minutes < end
+            if hit:
+                hits.append(item)
+        if len(hits) > 1:
+            hit_ids = "、".join(str(item.get("id")) for item in hits)
+            raise TimeSlotGroupPending(
+                f"时段组「{self.group.get('name') or self.group_id}」当前命中多个"
+                f"重叠时段（{hit_ids}）；已拒绝执行，请先修正重叠配置。"
+            )
+        return hits[0] if hits else None
+
+    async def _text_chat_time_slot(
+        self,
+        *,
+        prompt: str | None,
+        image_urls: list[str] | None,
+        audio_urls: list[str] | None,
+        func_tool: ToolSet | None,
+        contexts: list[Message] | list[dict] | None,
+        system_prompt: str | None,
+        tool_calls_result: ToolCallsResult | list[ToolCallsResult] | None,
+        model: str | None,
+        extra_user_content_parts: list[ContentPart] | None,
+        tool_choice: Literal["auto", "required"],
+        kwargs: dict,
+    ) -> LLMResponse:
+        """时段组：命中时段只调该 API 一次，失败后转默认 API。
+
+        默认 API 使用组级重试次数和间隔，重试完仍失败就返回错误；时段 API
+        和默认 API 共用组总预算，不跨组、不回退宿主。
+        """
+        del model
+        default_upstream = self.time_slot_default_upstream
+        if default_upstream is None:
+            raise RouterConfigError(
+                f"时段组「{self.group.get('name') or self.group_id}」没有可用的默认 API；"
+                "请在组编辑器里设置一个存在且配置完整的默认 API。"
+            )
+        current_in_contexts = (
+            bool(contexts) and prompt is None and not image_urls and not audio_urls
+        )
+        if self.history_image_compaction_enabled:
+            contexts, _ = compact_contexts(
+                contexts, current_in_contexts=current_in_contexts
+            )
+        try:
+            budget = measure_request(
+                prompt, contexts, system_prompt, image_urls=image_urls,
+                extra_user_content_parts=extra_user_content_parts, func_tool=func_tool,
+                tool_calls_result=tool_calls_result,
+                current_in_contexts=current_in_contexts,
+                max_image_bytes=self.max_image_bytes,
+                max_total_image_bytes=self.max_total_image_bytes,
+                max_image_count=self.max_image_count,
+            )
+        except ValueError as exc:
+            _reply_fault(
+                "BUDGET_VALUEERROR", "router", f"{exc}（时段组输入预算校验失败）",
+                category=CATEGORY_UNKNOWN, disposition=DISPOSITION_ROTATE,
+            )
+            raise
+        if budget.text_chars > self.max_input_chars:
+            raise ValueError(
+                f"输入字符数 {budget.text_chars} 超过时段组预算 "
+                f"{self.max_input_chars}，未调用上游。"
+            )
+        needs_tools = bool(func_tool and not func_tool.empty())
+        if needs_tools and not default_upstream.supports_tools:
+            raise RouterConfigError(
+                "本次请求需要调用工具，但时段组的默认 API 没有声明支持工具调用；"
+                "已按原样失败，未执行任何工具调用。"
+            )
+        now = self._time_slot_now()
+        active_slot = self._active_time_slot(now)
+        deadline = time.monotonic() + self.total_budget_seconds
+        errors: list[str] = []
+        acquired = False
+        calls = 0
+        try:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise GroupBudgetExhausted(
+                    f"时段组「{self.group.get('name') or self.group_id}」"
+                    "budget_exhausted：总预算为 0，没有发起调用。"
+                )
+            try:
+                await asyncio.wait_for(self._semaphore.acquire(), timeout=remaining)
+                acquired = True
+            except TimeoutError as exc:
+                raise GroupBudgetExhausted(
+                    f"时段组「{self.group.get('name') or self.group_id}」"
+                    "budget_exhausted：等待并发槽位时耗尽总预算，未发起调用。"
+                ) from exc
+
+            if active_slot is not None:
+                slot_api_id = str(active_slot.get("api_id") or "")
+                slot_upstream = self.time_slot_upstreams.get(slot_api_id)
+                if slot_upstream is None or (needs_tools and not slot_upstream.supports_tools):
+                    errors.append(
+                        f"时段 {active_slot.get('id')} 的 API 不可用或缺少工具能力"
+                    )
+                    logger.warning(
+                        "[MultiApiRouter] 时段组 %s 命中时段 %s，但 API %s 不可用，"
+                        "直接使用默认 API。",
+                        self.group.get("id"),
+                        active_slot.get("id"),
+                        slot_api_id,
+                    )
+                else:
+                    remaining = deadline - time.monotonic()
+                    if remaining < self.per_try_timeout_seconds:
+                        raise GroupBudgetExhausted(
+                            f"时段组「{self.group.get('name') or self.group_id}」"
+                            f"budget_exhausted：剩余预算 {max(remaining, 0):.1f}s，"
+                            f"不够时段 API 单次超时 {self.per_try_timeout_seconds}s；"
+                            "已停止，不硬拖。"
+                        )
+                    calls += 1
+                    started = time.monotonic()
+                    try:
+                        response = await asyncio.wait_for(
+                            self._call_once(
+                                slot_upstream,
+                                prompt=prompt,
+                                image_urls=image_urls,
+                                audio_urls=audio_urls,
+                                func_tool=func_tool,
+                                contexts=contexts,
+                                system_prompt=system_prompt,
+                                tool_calls_result=tool_calls_result,
+                                extra_user_content_parts=extra_user_content_parts,
+                                tool_choice=tool_choice,
+                                kwargs=kwargs,
+                                single_attempt=True,
+                                transport_retries=0,
+                            ),
+                            timeout=self.per_try_timeout_seconds,
+                        )
+                        latency_ms = int((time.monotonic() - started) * 1000)
+                        if _blank_completion(response):
+                            if not self.empty_response_degrade:
+                                await self._record_success(slot_upstream, latency_ms)
+                                return response
+                            await self._record_failure(
+                                slot_upstream, RuntimeError("empty response"), latency_ms
+                            )
+                            errors.append(f"{slot_upstream.name}: 空响应")
+                        else:
+                            await self._record_success(slot_upstream, latency_ms)
+                            return response
+                    except Exception as exc:
+                        latency_ms = int((time.monotonic() - started) * 1000)
+                        await self._record_failure(slot_upstream, exc, latency_ms)
+                        errors.append(
+                            f"{slot_upstream.name}: {self._safe_error(exc)}"
+                        )
+                        logger.warning(
+                            "[MultiApiRouter] 时段组 %s 命中时段 API %s 失败：%s；"
+                            "不重试，转默认 API。",
+                            self.group.get("id"),
+                            slot_upstream.name,
+                            self._safe_error(exc),
+                        )
+
+            max_default_attempts = max(1, self.retry_count_per_node + 1)
+            for attempt in range(max_default_attempts):
+                remaining = deadline - time.monotonic()
+                need = float(self.per_try_timeout_seconds)
+                more_attempts = attempt + 1 < max_default_attempts
+                if more_attempts:
+                    need += self.retry_interval_seconds
+                if remaining < need:
+                    raise GroupBudgetExhausted(
+                        f"时段组「{self.group.get('name') or self.group_id}」"
+                        f"budget_exhausted：剩余预算 {max(remaining, 0):.1f}s，"
+                        f"不够默认 API 完整尝试（单次 {self.per_try_timeout_seconds}s"
+                        + (
+                            f" + 重试间隔 {self.retry_interval_seconds:g}s"
+                            if more_attempts
+                            else ""
+                        )
+                        + "）；已停止，不硬拖。"
+                    )
+                calls += 1
+                started = time.monotonic()
+                try:
+                    response = await asyncio.wait_for(
+                        self._call_once(
+                            default_upstream,
+                            prompt=prompt,
+                            image_urls=image_urls,
+                            audio_urls=audio_urls,
+                            func_tool=func_tool,
+                            contexts=contexts,
+                            system_prompt=system_prompt,
+                            tool_calls_result=tool_calls_result,
+                            extra_user_content_parts=extra_user_content_parts,
+                            tool_choice=tool_choice,
+                            kwargs=kwargs,
+                            single_attempt=True,
+                            transport_retries=0,
+                        ),
+                        timeout=self.per_try_timeout_seconds,
+                    )
+                    latency_ms = int((time.monotonic() - started) * 1000)
+                    if _blank_completion(response):
+                        if not self.empty_response_degrade:
+                            await self._record_success(default_upstream, latency_ms)
+                            return response
+                        await self._record_failure(
+                            default_upstream, RuntimeError("empty response"), latency_ms
+                        )
+                        errors.append(f"{default_upstream.name}: 空响应")
+                        blank_failure = True
+                    else:
+                        await self._record_success(default_upstream, latency_ms)
+                        return response
+                except Exception as exc:
+                    latency_ms = int((time.monotonic() - started) * 1000)
+                    await self._record_failure(default_upstream, exc, latency_ms)
+                    category, disposition = classify(exc)
+                    token = router_pool.CATEGORY_TO_TOKEN.get(category, "unknown")
+                    errors.append(
+                        f"{default_upstream.name}: {self._safe_error(exc)}"
+                    )
+                    blank_failure = False
+                    can_retry = (
+                        more_attempts
+                        and disposition == DISPOSITION_RETRY
+                        and token in self.retry_on
+                    )
+                    if can_retry:
+                        logger.warning(
+                            "[MultiApiRouter] 时段组 %s 默认 API 失败：%s；"
+                            "%.2fs 后重试（%s/%s）。",
+                            self.group.get("id"),
+                            self._safe_error(exc),
+                            self.retry_interval_seconds,
+                            attempt + 1,
+                            max_default_attempts - 1,
+                        )
+                        if self.retry_interval_seconds > 0:
+                            await asyncio.sleep(self.retry_interval_seconds)
+                        continue
+                    raise RuntimeError(
+                        f"时段组「{self.group.get('name') or self.group_id}」"
+                        f"默认 API 失败，已发起 {calls} 次调用：{'; '.join(errors)}"
+                    ) from exc
+                if blank_failure:
+                    if attempt + 1 < max_default_attempts:
+                        logger.warning(
+                            "[MultiApiRouter] 时段组 %s 默认 API 空响应，按失败重试"
+                            "（%s/%s）。",
+                            self.group.get("id"),
+                            attempt + 1,
+                            max_default_attempts - 1,
+                        )
+                        if self.retry_interval_seconds > 0:
+                            await asyncio.sleep(self.retry_interval_seconds)
+                        continue
+                    break
+        finally:
+            if acquired:
+                self._semaphore.release()
+
+        raise RuntimeError(
+            f"时段组「{self.group.get('name') or self.group_id}」失败，"
+            f"已发起 {calls} 次调用：{'; '.join(errors)}"
+        )
+
     async def _text_chat_group(
         self,
         *,
@@ -1724,12 +2089,6 @@ class MultiApiRouterProvider(Provider):
         预算不足一次完整尝试时立即报 budget_exhausted；只在组内降级，
         不跨组，也不回退宿主主模型。
         """
-        if self.group_type == router_pool.GROUP_TIME_SLOT:
-            raise TimeSlotGroupPending(
-                f"时段组「{self.group.get('name') or self.group_id}」的执行规则尚未确认："
-                "命中时段、无命中、跨天、时区、重叠和星期规则仍待补充；"
-                "当前只保存配置，不会自动选路。"
-            )
         current_in_contexts = (
             bool(contexts) and prompt is None and not image_urls and not audio_urls
         )
@@ -1954,6 +2313,20 @@ class MultiApiRouterProvider(Provider):
                 kwargs=kwargs,
             )
         if self.router_mode == ROUTER_MODE_GROUP:
+            if self.group_type == router_pool.GROUP_TIME_SLOT:
+                return await self._text_chat_time_slot(
+                    prompt=prompt,
+                    image_urls=image_urls,
+                    audio_urls=audio_urls,
+                    func_tool=func_tool,
+                    contexts=contexts,
+                    system_prompt=system_prompt,
+                    tool_calls_result=tool_calls_result,
+                    model=model,
+                    extra_user_content_parts=extra_user_content_parts,
+                    tool_choice=tool_choice,
+                    kwargs=kwargs,
+                )
             return await self._text_chat_group(
                 prompt=prompt,
                 image_urls=image_urls,
@@ -2390,6 +2763,13 @@ class MultiApiRouterPlugin(Star):
             )
         return self.router_model
 
+    def _key_resolver(self) -> router_pool.ApiKeyResolver:
+        model = self._ensure_router_model()
+        return router_pool.ApiKeyResolver(
+            self.config,
+            model.get("key_storage_version", router_pool.KEY_STORAGE_VERSION),
+        )
+
     def _refresh_router_model(self, *, persist: bool = True) -> None:
         self.router_model, self._migration_report = router_pool.migrate_legacy_config(
             self.config, self._ensure_router_model()
@@ -2605,6 +2985,14 @@ class MultiApiRouterPlugin(Star):
             for member in group.get("members") or []
             if isinstance(member, Mapping) and bool(member.get("enabled", True))
         }
+        node_ids |= {
+            str(item.get("api_id"))
+            for item in group.get("schedule") or []
+            if isinstance(item, Mapping) and bool(item.get("enabled", True))
+        }
+        default_api_id = str(group.get("default_api_id") or "")
+        if default_api_id:
+            node_ids.add(default_api_id)
         for node in model.get("nodes") or []:
             if (
                 not isinstance(node, Mapping)
@@ -2629,6 +3017,7 @@ class MultiApiRouterPlugin(Star):
                 stale_instances.append(inst)
         self._ensure_router_model()
         model = self.router_model
+        key_resolver = self._key_resolver()
         default = router_pool.default_group(model)
         if default is None:
             default = {
@@ -2737,7 +3126,7 @@ class MultiApiRouterPlugin(Star):
             if not (
                 str(node.get("base_url") or "").strip()
                 and str(node.get("model") or "").strip()
-                and router_pool.resolve_api_key(node, self.config)
+                and key_resolver.resolve(node)
             ):
                 continue
             node_id = str(node.get("id") or "")
@@ -4090,7 +4479,7 @@ class MultiApiRouterPlugin(Star):
 
     def _pool_node_view(self, node: Mapping) -> dict:
         node_id = str(node.get("id") or "")
-        key = router_pool.resolve_api_key(node, self.config)
+        key = self._key_resolver().resolve(node)
         return {
             "id": node_id,
             "name": str(node.get("name") or ""),
@@ -4139,6 +4528,37 @@ class MultiApiRouterPlugin(Star):
                 "enabled": bool(item.get("enabled", True)),
             })
         group_type = str(group.get("type") or router_pool.GROUP_STANDARD)
+        default_api_id = str(group.get("default_api_id") or "")
+        timezone_mode = str(
+            group.get("timezone_mode") or router_pool.TIMEZONE_MODE_LOCAL
+        )
+        timezone_offset = int(group.get("timezone_offset_minutes") or 0)
+        server_tz = router_pool.server_timezone_info()
+        group_now = datetime.now(
+            router_pool.timezone_for(timezone_mode, timezone_offset)
+        )
+        schedule_items = [
+            item for item in group.get("schedule") or []
+            if isinstance(item, Mapping)
+        ]
+        def slot_pending(item: Mapping) -> bool:
+            start = router_pool.parse_hhmm(item.get("start"))
+            end = router_pool.parse_hhmm(
+                item.get("end"), allow_end_of_day=True
+            )
+            return bool(item.get("days")) or start is None or end is None or start == end
+
+        schedule_pending = bool(
+            group_type == router_pool.GROUP_TIME_SLOT
+            and (
+                not default_api_id
+                or any(
+                    slot_pending(item)
+                    for item in schedule_items
+                    if bool(item.get("enabled", True))
+                )
+            )
+        )
         return {
             "id": str(group.get("id") or ""),
             "number": int(group.get("number") or 0),
@@ -4150,7 +4570,16 @@ class MultiApiRouterPlugin(Star):
             "members": members,
             "policy": group.get("policy") or {},
             "schedule": schedule,
-            "schedule_pending": group_type == router_pool.GROUP_TIME_SLOT,
+            "default_api_id": default_api_id,
+            "default_api_name": node_names.get(default_api_id, default_api_id),
+            "timezone_mode": timezone_mode,
+            "timezone_offset_minutes": timezone_offset,
+            "timezone_label": router_pool.timezone_label(
+                timezone_mode, timezone_offset
+            ),
+            "server_timezone": server_tz,
+            "now_label": group_now.strftime("%Y-%m-%d %H:%M"),
+            "schedule_pending": schedule_pending,
             "deletable": not bool(group.get("default")),
         }
 
@@ -4179,6 +4608,10 @@ class MultiApiRouterPlugin(Star):
             "schema_version": model.get("schema_version"),
             "migration_version": model.get("migration_version"),
             "default_group_id": model.get("default_group_id"),
+            "key_storage_version": model.get(
+                "key_storage_version", router_pool.KEY_STORAGE_VERSION
+            ),
+            "server_timezone": router_pool.server_timezone_info(),
             "hard_cap": {
                 "enabled": bool(
                     self.config.get("standalone_hard_timeout_enabled", False)
@@ -4300,7 +4733,10 @@ class MultiApiRouterPlugin(Star):
         payload = await request.json(default={})
         if not isinstance(payload, dict):
             return error_response("请求体必须是 JSON 对象", status_code=400)
-        allowed = {"group_id", "name", "type", "members", "policy", "schedule"}
+        allowed = {
+            "group_id", "name", "type", "members", "policy", "schedule",
+            "default_api_id", "timezone_mode", "timezone_offset_minutes",
+        }
         unknown = set(payload) - allowed
         if unknown:
             return error_response(f"包含不支持的字段: {sorted(unknown)}", status_code=400)

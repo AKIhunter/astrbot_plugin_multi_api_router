@@ -50,6 +50,51 @@ const NEW_GROUP_POLICY = {
   degrade_on: ERROR_TOKENS.map(([token]) => token),
   empty_response_degrade: false,
 };
+const TIMEZONE_OFFSETS = [];
+for (let minutes = -720; minutes <= 840; minutes += 30) {
+  TIMEZONE_OFFSETS.push(minutes);
+}
+const WEEKDAY_LABELS = [[1, "一"], [2, "二"], [3, "三"], [4, "四"], [5, "五"], [6, "六"], [0, "日"]];
+
+function formatOffset(minutes) {
+  const value = Number(minutes) || 0;
+  const sign = value >= 0 ? "+" : "-";
+  const absolute = Math.abs(value);
+  return `UTC${sign}${String(Math.floor(absolute / 60)).padStart(2, "0")}:${String(absolute % 60).padStart(2, "0")}`;
+}
+
+function minutesFromTime(value, allowEndOfDay = false) {
+  const text = String(value || "");
+  if (allowEndOfDay && text === "24:00") return 1440;
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(text);
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+function timeRangeSegments(start, end) {
+  if (start < end) return [[start, end]];
+  if (start > end) return [[start, 1440], [0, end]];
+  return [];
+}
+
+function timeRangesOverlap(startA, endA, startB, endB) {
+  for (const [aStart, aEnd] of timeRangeSegments(startA, endA)) {
+    for (const [bStart, bEnd] of timeRangeSegments(startB, endB)) {
+      if (aStart < bEnd && bStart < aEnd) return true;
+    }
+  }
+  return false;
+}
+
+function currentTimeLabel(mode, offsetMinutes) {
+  const now = new Date();
+  if (mode === "offset") {
+    const utc = now.getTime() + now.getTimezoneOffset() * 60000;
+    const shifted = new Date(utc + Number(offsetMinutes || 0) * 60000);
+    return `${shifted.getFullYear()}-${String(shifted.getMonth() + 1).padStart(2, "0")}-${String(shifted.getDate()).padStart(2, "0")} ${String(shifted.getHours()).padStart(2, "0")}:${String(shifted.getMinutes()).padStart(2, "0")}`;
+  }
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+}
 
 let state = { nodes: [], groups: [], stats: {}, hard_cap: {}, migration: {} };
 let editingNode = null;
@@ -212,13 +257,17 @@ function renderGroupList() {
           </div>
           <div class="badge-stack">
             ${group.default ? '<span class="badge strong">默认路由</span>' : ""}
-            <span class="badge ${isTimeSlot ? "warn" : ""}">${escapeHtml(group.type_label)}</span>
+            <span class="badge ${isTimeSlot && group.schedule_pending ? "warn" : ""}">${escapeHtml(group.type_label)}</span>
           </div>
         </div>
         <div class="badge-row">
           <span class="chip">${isTimeSlot ? `${scheduleCount} 个时间段` : `${memberCount} 个成员`}</span>
           ${isTimeSlot
-            ? '<span class="chip warn">执行规则待确认</span>'
+            ? `<span class="chip">默认 ${escapeHtml(group.default_api_name || "未设置")}</span>
+               <span class="chip">${escapeHtml(group.timezone_label || "服务器本地")}</span>
+               <span class="chip">单次 ${escapeHtml(policy.per_try_timeout_seconds ?? "-")}s</span>
+               <span class="chip">总预算 ${escapeHtml(policy.total_budget_seconds ?? "-")}s</span>
+               ${group.schedule_pending ? '<span class="chip warn">待确认配置</span>' : ""}`
             : `<span class="chip">单次 ${escapeHtml(policy.per_try_timeout_seconds ?? "-")}s</span>
                <span class="chip">总预算 ${escapeHtml(policy.total_budget_seconds ?? "-")}s</span>
                <span class="chip">重试 ${escapeHtml(policy.retry_count_per_node ?? 0)} 次</span>`}
@@ -273,16 +322,26 @@ function renderPolicyFields() {
   const container = $("#policy-fields");
   if (!container) return;
   const policy = editingGroup ? editingGroup.policy || {} : NEW_GROUP_POLICY;
-  const numberFields = [
-    ["per_try_timeout_seconds", "单节点超时（秒）", 1, 600],
-    ["total_budget_seconds", "组总预算（秒）", 1, 600],
-    ["retry_count_per_node", "单节点重试次数", 0, 5],
-    ["retry_interval_seconds", "重试间隔（秒）", 0, 3600],
-    ["max_nodes", "最多节点数", 1, 50],
-    ["max_attempts", "最多调用数", 1, 100],
-    ["max_input_chars", "输入上限（字符）", 1000, 2000000],
-    ["max_output_tokens", "输出上限（tokens）", 1, 131072],
-  ];
+  const isTimeSlot = $("#group-type").value === "time_slot";
+  const numberFields = isTimeSlot
+    ? [
+        ["per_try_timeout_seconds", "单次超时（秒）", 1, 600],
+        ["total_budget_seconds", "组总预算（秒）", 1, 600],
+        ["retry_count_per_node", "默认 API 重试次数", 0, 5],
+        ["retry_interval_seconds", "重试间隔（秒）", 0, 3600],
+        ["max_input_chars", "输入上限（字符）", 1000, 2000000],
+        ["max_output_tokens", "输出上限（tokens）", 1, 131072],
+      ]
+    : [
+        ["per_try_timeout_seconds", "单节点超时（秒）", 1, 600],
+        ["total_budget_seconds", "组总预算（秒）", 1, 600],
+        ["retry_count_per_node", "单节点重试次数", 0, 5],
+        ["retry_interval_seconds", "重试间隔（秒）", 0, 3600],
+        ["max_nodes", "最多节点数", 1, 50],
+        ["max_attempts", "最多调用数", 1, 100],
+        ["max_input_chars", "输入上限（字符）", 1000, 2000000],
+        ["max_output_tokens", "输出上限（tokens）", 1, 131072],
+      ];
   const numberHtml = numberFields.map(([key, label, min, max]) => `
     <label class="field">
       <span>${label}</span>
@@ -305,7 +364,9 @@ function renderPolicyFields() {
       </div>
     `;
   };
-  container.innerHTML = numberHtml + tokenHtml("retry_on", "可原地重试") + tokenHtml("degrade_on", "可降级");
+  container.innerHTML = numberHtml + (isTimeSlot
+    ? ""
+    : tokenHtml("retry_on", "可原地重试") + tokenHtml("degrade_on", "可降级"));
   $("#empty-response-degrade").checked = Boolean(policy.empty_response_degrade);
 }
 
@@ -313,21 +374,19 @@ function renderScheduleRows() {
   const list = $("#schedule-list");
   if (!list) return;
   if (!scheduleDraft.length) {
-    list.innerHTML = '<p class="empty">还没有时间段。执行规则待确认，当前只保存配置。</p>';
+    list.innerHTML = '<p class="empty">还没有时间段。未命中任何时段时会直接使用默认 API。</p>';
+    validateScheduleUi();
     return;
   }
-  const dayOptions = [
-    [1, "一"], [2, "二"], [3, "三"], [4, "四"], [5, "五"], [6, "六"], [0, "日"],
-  ];
   list.innerHTML = scheduleDraft.map((item, index) => `
     <div class="schedule-row" data-index="${index}">
       <label class="field">
         <span>开始</span>
-        <input type="time" class="schedule-start" value="${escapeHtml(item.start || "08:00")}" />
+        <input type="text" class="schedule-start" maxlength="5" placeholder="HH:MM" value="${escapeHtml(item.start || "08:00")}" />
       </label>
       <label class="field">
         <span>结束</span>
-        <input type="time" class="schedule-end" value="${escapeHtml(item.end || "20:00")}" />
+        <input type="text" class="schedule-end" maxlength="5" placeholder="HH:MM 或 24:00" value="${escapeHtml(item.end || "20:00")}" />
       </label>
       <label class="field schedule-api">
         <span>API</span>
@@ -336,7 +395,7 @@ function renderScheduleRows() {
         </select>
       </label>
       <div class="day-row">
-        ${dayOptions.map(([value, label]) => `
+        ${WEEKDAY_LABELS.map(([value, label]) => `
           <label class="inline-check token">
             <input type="checkbox" class="schedule-day" value="${value}" ${(item.days || []).includes(value) ? "checked" : ""} />
             <span>${label}</span>
@@ -350,12 +409,122 @@ function renderScheduleRows() {
       <button class="button secondary small" type="button" data-schedule-action="remove">移除</button>
     </div>
   `).join("");
+  validateScheduleUi();
+}
+
+function renderTimeSlotMeta() {
+  const select = $("#slot-default-api");
+  if (!select) return;
+  const group = editingGroup || {};
+  const selected = select.value || group.default_api_id || "";
+  select.innerHTML = '<option value="">请选择默认 API</option>' + state.nodes.map((node) => (
+    `<option value="${escapeHtml(node.id)}">${escapeHtml(node.name || node.id)} · ${escapeHtml(node.model || "")}</option>`
+  )).join("");
+  if (selected && state.nodes.some((node) => node.id === selected)) {
+    select.value = selected;
+  } else {
+    select.value = "";
+  }
+  const mode = $("#slot-timezone-mode").value || group.timezone_mode || "local";
+  $("#slot-timezone-mode").value = mode;
+  const offsetSelect = $("#slot-timezone-offset");
+  offsetSelect.innerHTML = TIMEZONE_OFFSETS.map((minutes) => (
+    `<option value="${minutes}">${formatOffset(minutes)}</option>`
+  )).join("");
+  const offset = Number(group.timezone_offset_minutes || 0);
+  offsetSelect.value = String(TIMEZONE_OFFSETS.includes(offset) ? offset : 0);
+  updateTimezoneDisplay();
+  validateScheduleUi();
+}
+
+function updateTimezoneDisplay() {
+  const mode = $("#slot-timezone-mode").value;
+  const offset = Number($("#slot-timezone-offset").value || 0);
+  const server = state.server_timezone || { label: "服务器本地" };
+  $("#slot-offset-field").hidden = mode !== "offset";
+  $("#slot-timezone-hint").textContent = mode === "offset"
+    ? "按指定 UTC 偏移计算，不受服务器时区影响。"
+    : `跟随服务器本地时区：${server.label || "服务器本地"}`;
+  const serverOffset = Number(server.offset_minutes);
+  const effectiveOffset = mode === "offset"
+    ? offset
+    : (Number.isFinite(serverOffset) ? serverOffset : 0);
+  $("#slot-now-label").textContent = Number.isFinite(serverOffset) || mode === "offset"
+    ? currentTimeLabel("offset", effectiveOffset)
+    : currentTimeLabel("local", 0);
+  $("#slot-timezone-label").textContent = mode === "offset"
+    ? formatOffset(offset)
+    : (server.label || "服务器本地");
+}
+
+function validateScheduleUi() {
+  const warning = $("#schedule-warning");
+  const saveButton = $("#group-save");
+  if (!warning || !saveButton) return true;
+  if ($("#group-type").value !== "time_slot") {
+    warning.hidden = true;
+    saveButton.disabled = false;
+    return true;
+  }
+  const errors = [];
+  const notes = [];
+  const defaultApi = $("#slot-default-api").value;
+  if (!defaultApi) {
+    errors.push("请选择默认 API；未命中时段或时段 API 失败时需要使用。");
+  }
+  const enabled = scheduleDraft.filter((item) => item.enabled);
+  const ranges = [];
+  enabled.forEach((item, index) => {
+    const start = minutesFromTime(item.start);
+    const end = minutesFromTime(item.end, true);
+    if (start === null || end === null) {
+      errors.push(`第 ${index + 1} 个时间段格式无效；开始用 00:00–23:59，结束用 00:00–24:00。`);
+      return;
+    }
+    if (start === end) {
+      errors.push(`第 ${index + 1} 个时间段开始和结束不能相同。`);
+      return;
+    }
+    ranges.push({ start, end, index });
+    if ((item.days || []).length) {
+      notes.push(`第 ${index + 1} 个时间段设置了星期；工作日/周末后续支持，保存后执行会明确拒绝。`);
+    }
+  });
+  for (let left = 0; left < ranges.length; left += 1) {
+    for (let right = left + 1; right < ranges.length; right += 1) {
+      if (timeRangesOverlap(
+        ranges[left].start,
+        ranges[left].end,
+        ranges[right].start,
+        ranges[right].end,
+      )) {
+        errors.push(
+          `第 ${ranges[left].index + 1} 与第 ${ranges[right].index + 1} 个时间段重叠，禁止保存（跨午夜也参与检测）。`
+        );
+      }
+    }
+  }
+  if (errors.length || notes.length) {
+    warning.hidden = false;
+    warning.classList.toggle("danger-notice", errors.length > 0);
+    warning.innerHTML = errors.length
+      ? `<strong>无法保存</strong><span>${errors.map(escapeHtml).join(" ")}</span>`
+      : `<strong>扩展配置提示</strong><span>${notes.map(escapeHtml).join(" ")}</span>`;
+  } else {
+    warning.hidden = true;
+    warning.innerHTML = "";
+  }
+  saveButton.disabled = errors.length > 0;
+  return errors.length === 0;
 }
 
 function toggleGroupEditors() {
   const isTimeSlot = $("#group-type").value === "time_slot";
   $("#standard-editor").hidden = isTimeSlot;
   $("#timeslot-editor").hidden = !isTimeSlot;
+  renderPolicyFields();
+  if (isTimeSlot) renderTimeSlotMeta();
+  validateScheduleUi();
 }
 
 function resetNodeForm(node = null) {
@@ -403,15 +572,20 @@ function resetGroupForm(group = null) {
   $("#group-name-hint").textContent = isDefault ? "“默认路由”组禁止改名。" : "";
   $("#group-type").value = group ? group.type || "standard" : "standard";
   $("#group-type").disabled = Boolean(group);
-  $("#group-type-hint").textContent = group ? "类型创建后不可切换。" : "标准组按顺序路由；时段组只保存配置，执行规则待确认。";
+  $("#group-type-hint").textContent = group
+    ? "类型创建后不可切换。"
+    : "标准组按顺序路由；时段组按当前时间段选 API，失败转默认 API。";
   $("#group-number").value = group ? `#${group.number}` : "自动分配";
   $("#group-provider-id").value = group ? group.provider_id : "保存后生成 multi_api_router:group_N";
   $("#group-delete").hidden = !group || !group.deletable;
+  $("#slot-timezone-mode").value = group ? group.timezone_mode || "local" : "local";
+  $("#slot-default-api").value = group ? group.default_api_id || "" : "";
   renderMemberRows();
   renderPolicyFields();
   renderScheduleRows();
   renderMemberOptions();
   toggleGroupEditors();
+  renderTimeSlotMeta();
 }
 
 function collectPolicy() {
@@ -424,8 +598,12 @@ function collectPolicy() {
     policy[input.dataset.key] = value;
   });
   for (const key of ["retry_on", "degrade_on"]) {
-    policy[key] = Array.from(document.querySelectorAll(`.policy-token[data-key="${key}"]:checked`))
-      .map((input) => input.value);
+    const inputs = document.querySelectorAll(`.policy-token[data-key="${key}"]`);
+    if (inputs.length) {
+      policy[key] = Array.from(inputs)
+        .filter((input) => input.checked)
+        .map((input) => input.value);
+    }
   }
   policy.empty_response_degrade = $("#empty-response-degrade").checked;
   return policy;
@@ -466,6 +644,10 @@ async function saveGroup(event) {
   if (editingGroup) payload.group_id = editingGroup.id;
   try {
     if (type === "time_slot") {
+      if (!validateScheduleUi()) return;
+      payload.default_api_id = $("#slot-default-api").value;
+      payload.timezone_mode = $("#slot-timezone-mode").value;
+      payload.timezone_offset_minutes = Number($("#slot-timezone-offset").value || 0);
       payload.schedule = scheduleDraft.map((item, index) => ({
         id: item.id || `slot_${index + 1}`,
         api_id: item.api_id,
@@ -474,6 +656,7 @@ async function saveGroup(event) {
         days: item.days,
         enabled: item.enabled,
       }));
+      payload.policy = collectPolicy();
     } else {
       payload.members = memberDraft;
       payload.policy = collectPolicy();
@@ -481,7 +664,11 @@ async function saveGroup(event) {
     await bridge.apiPost("pool/group/save", payload);
     groupDialog.close();
     await load();
-    showToast(type === "time_slot" ? "时段配置已保存；执行规则仍待确认" : "路由组已保存并生效");
+    showToast(
+      type === "time_slot"
+        ? "时段组已保存并生效；跨天/星期配置待确认"
+        : "路由组已保存并生效"
+    );
   } catch (error) {
     showToast(error.message || "保存路由组失败", true);
   }
@@ -628,6 +815,7 @@ $("#schedule-list").addEventListener("input", (event) => {
   const index = Number(row.dataset.index);
   if (event.target.classList.contains("schedule-start")) scheduleDraft[index].start = event.target.value;
   if (event.target.classList.contains("schedule-end")) scheduleDraft[index].end = event.target.value;
+  validateScheduleUi();
 });
 $("#schedule-list").addEventListener("change", (event) => {
   const row = event.target.closest(".schedule-row");
@@ -641,6 +829,7 @@ $("#schedule-list").addEventListener("change", (event) => {
     if (event.target.checked) days.add(value); else days.delete(value);
     scheduleDraft[index].days = Array.from(days).sort();
   }
+  validateScheduleUi();
 });
 $("#schedule-list").addEventListener("click", (event) => {
   if (event.target.dataset.scheduleAction !== "remove") return;
@@ -677,6 +866,15 @@ $("#schedule-add").addEventListener("click", () => {
 });
 
 $("#group-type").addEventListener("change", toggleGroupEditors);
+$("#slot-default-api").addEventListener("change", validateScheduleUi);
+$("#slot-timezone-mode").addEventListener("change", () => {
+  updateTimezoneDisplay();
+  validateScheduleUi();
+});
+$("#slot-timezone-offset").addEventListener("change", () => {
+  updateTimezoneDisplay();
+  validateScheduleUi();
+});
 $("#node-api-type").addEventListener("change", applyCapabilitiesForType);
 $("#new-node-button").addEventListener("click", () => {
   resetNodeForm();

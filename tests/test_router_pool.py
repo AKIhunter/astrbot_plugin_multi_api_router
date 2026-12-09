@@ -52,6 +52,7 @@ class MigrationTests(unittest.TestCase):
         model, report = router_pool.migrate_legacy_config(legacy_config_50())
         self.assertEqual(model["schema_version"], 2)
         self.assertEqual(model["migration_version"], 1)
+        self.assertEqual(model["key_storage_version"], 1)
         self.assertEqual(len(model["nodes"]), 13)
         self.assertEqual(report["created_default_group"], True)
         default = router_pool.default_group(model)
@@ -181,6 +182,24 @@ class MigrationTests(unittest.TestCase):
             )
 
 
+    def test_key_resolver_is_centralized_and_versioned(self):
+        config = legacy_config_50()
+        model, _ = router_pool.migrate_legacy_config(config)
+        node = router_pool.find_node(model, "api_upstream_1")
+        resolver_v1 = router_pool.ApiKeyResolver(
+            config, model["key_storage_version"]
+        )
+        self.assertEqual(resolver_v1.resolve(node), "sk-test-fixture-1")
+        inline_node = {"id": "api_inline", "api_key": "sk-test-inline"}
+        resolver_v2 = router_pool.ApiKeyResolver(
+            config, router_pool.KEY_STORAGE_INLINE
+        )
+        self.assertEqual(resolver_v2.resolve(inline_node), "sk-test-inline")
+        self.assertEqual(router_pool.ApiKeyResolver(config, 1).resolve(inline_node), "")
+        with self.assertRaises(ValueError):
+            router_pool.ApiKeyResolver(config, 99).resolve(node)
+
+
 class GroupModelTests(unittest.TestCase):
     def setUp(self):
         self.model, _ = router_pool.migrate_legacy_config(legacy_config_50())
@@ -249,22 +268,89 @@ class GroupModelTests(unittest.TestCase):
             router_pool.find_group(self.model, group["id"])["type"], "standard"
         )
 
-    def test_time_slot_group_keeps_schedule_without_execution_rules(self):
+    def test_time_slot_group_requires_default_and_rejects_overlap(self):
         group = router_pool.create_group(self.model, "白天/夜间", "time_slot")
         self.assertEqual(group["type"], "time_slot")
-        self.assertEqual(group["policy"], {})
-        updated = router_pool.update_group(self.model, group["id"], {
-            "schedule": [
-                {
+        self.assertIn("per_try_timeout_seconds", group["policy"])
+        with self.assertRaises(ValueError):
+            router_pool.update_group(self.model, group["id"], {
+                "schedule": [{
                     "api_id": "api_upstream_1",
                     "start": "08:00",
                     "end": "20:00",
-                    "days": [1, 2, 3, 4, 5],
+                }]
+            })
+        updated = router_pool.update_group(self.model, group["id"], {
+            "default_api_id": "api_upstream_2",
+            "timezone_mode": "offset",
+            "timezone_offset_minutes": 480,
+            "schedule": [
+                {
+                    "id": "slot_1",
+                    "api_id": "api_upstream_1",
+                    "start": "08:00",
+                    "end": "20:00",
+                    "days": [],
                 }
+            ],
+        })
+        self.assertEqual(updated["default_api_id"], "api_upstream_2")
+        self.assertEqual(updated["timezone_mode"], "offset")
+        self.assertEqual(updated["timezone_offset_minutes"], 480)
+        self.assertEqual(updated["schedule"][0]["start"], "08:00")
+        with self.assertRaises(ValueError) as overlap:
+            router_pool.update_group(self.model, group["id"], {
+                "schedule": [
+                    {"id": "a", "api_id": "api_upstream_1", "start": "08:00", "end": "20:00"},
+                    {"id": "b", "api_id": "api_upstream_2", "start": "09:00", "end": "10:00"},
+                ]
+            })
+        self.assertIn("时段重叠", str(overlap.exception))
+        # 跨天时段允许保存。
+        cross_day = router_pool.update_group(self.model, group["id"], {
+            "schedule": [{
+                "id": "a", "api_id": "api_upstream_1",
+                "start": "22:00", "end": "06:00",
+            }]
+        })
+        self.assertEqual(cross_day["schedule"][0]["end"], "06:00")
+        # 跨午夜的区间参与重叠检测。
+        with self.assertRaises(ValueError) as cross_midnight_overlap:
+            router_pool.update_group(self.model, group["id"], {
+                "schedule": [
+                    {"id": "a", "api_id": "api_upstream_1", "start": "22:00", "end": "06:00"},
+                    {"id": "b", "api_id": "api_upstream_2", "start": "05:00", "end": "07:00"},
+                ]
+            })
+        self.assertIn("时段重叠", str(cross_midnight_overlap.exception))
+        # 相邻边界不算重叠；24:00 作为结束时间合法。
+        adjacent = router_pool.update_group(self.model, group["id"], {
+            "schedule": [
+                {"id": "a", "api_id": "api_upstream_1", "start": "22:00", "end": "06:00"},
+                {"id": "b", "api_id": "api_upstream_2", "start": "06:00", "end": "08:00"},
             ]
         })
-        self.assertEqual(updated["schedule"][0]["start"], "08:00")
-        self.assertEqual(updated["schedule"][0]["days"], [1, 2, 3, 4, 5])
+        self.assertEqual(adjacent["schedule"][1]["start"], "06:00")
+        # 24:00 作为结束时间合法，且全天时段与任何启用时段重叠。
+        full_day = router_pool.update_group(self.model, group["id"], {
+            "schedule": [
+                {"id": "a", "api_id": "api_upstream_1", "start": "00:00", "end": "24:00"},
+            ]
+        })
+        self.assertEqual(full_day["schedule"][0]["end"], "24:00")
+        with self.assertRaises(ValueError):
+            router_pool.update_group(self.model, group["id"], {
+                "schedule": [
+                    {"id": "a", "api_id": "api_upstream_1", "start": "00:00", "end": "24:00"},
+                    {"id": "b", "api_id": "api_upstream_2", "start": "09:00", "end": "10:00"},
+                ]
+            })
+        with self.assertRaises(ValueError):
+            router_pool.update_group(self.model, group["id"], {
+                "schedule": [
+                    {"api_id": "api_upstream_1", "start": "24:00", "end": "24:00"}
+                ]
+            })
         with self.assertRaises(ValueError):
             router_pool.update_group(self.model, group["id"], {
                 "schedule": [{"api_id": "api_upstream_1", "start": "25:00", "end": "26:00"}]

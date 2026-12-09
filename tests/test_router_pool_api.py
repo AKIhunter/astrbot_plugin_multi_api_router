@@ -123,23 +123,47 @@ class PoolApiTests(unittest.IsolatedAsyncioTestCase):
         saved = json.loads((self.root / "router_model.json").read_text(encoding="utf-8"))
         self.assertEqual(len(saved["groups"]), 2)
 
-    async def test_time_slot_group_saves_schedule_without_policy(self):
+    async def test_time_slot_group_saves_default_schedule_and_timezone(self):
         response = await self.call(self.plugin.api_pool_group_save, {
             "name": "白天夜间",
+            "type": "time_slot",
+            "default_api_id": "api_upstream_1",
+            "timezone_mode": "offset",
+            "timezone_offset_minutes": 480,
+            "schedule": [{
+                "api_id": "api_upstream_1",
+                "start": "08:00",
+                "end": "20:00",
+                "days": [],
+                "enabled": True,
+            }],
+            "policy": {"per_try_timeout_seconds": 30, "total_budget_seconds": 90},
+        })
+        data = response["ok"]
+        created = next(group for group in data["groups"] if group["name"] == "白天夜间")
+        self.assertEqual(created["type"], "time_slot")
+        self.assertEqual(created["default_api_id"], "api_upstream_1")
+        self.assertEqual(created["timezone_mode"], "offset")
+        self.assertEqual(created["timezone_offset_minutes"], 480)
+        self.assertIn("UTC+08:00", created["timezone_label"])
+        self.assertEqual(created["schedule"][0]["start"], "08:00")
+        self.assertFalse(created["schedule_pending"])
+        self.assertEqual(created["policy"]["per_try_timeout_seconds"], 30)
+
+    async def test_time_slot_group_without_default_is_rejected(self):
+        response = await self.call(self.plugin.api_pool_group_save, {
+            "name": "没有默认",
             "type": "time_slot",
             "schedule": [{
                 "api_id": "api_upstream_1",
                 "start": "08:00",
                 "end": "20:00",
-                "days": [1, 2, 3, 4, 5],
+                "days": [],
                 "enabled": True,
             }],
         })
-        data = response["ok"]
-        created = next(group for group in data["groups"] if group["name"] == "白天夜间")
-        self.assertEqual(created["type"], "time_slot")
-        self.assertEqual(created["schedule"][0]["start"], "08:00")
-        self.assertTrue(created["schedule_pending"])
+        self.assertEqual(response["status"], 400)
+        self.assertIn("默认 API", response["error"])
 
     async def test_default_group_delete_is_rejected(self):
         response = await self.call(
