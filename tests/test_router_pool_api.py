@@ -188,6 +188,19 @@ class PoolApiTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(response["status"], 404)
 
+    async def test_public_view_preference_roundtrip(self):
+        response = await self.call(
+            self.plugin.api_pool_preference, {"public_view": "list"}
+        )
+        self.assertEqual(response["ok"]["preferences"]["public_view"], "list")
+        self.assertTrue((self.root / "ui_preferences.json").exists())
+        view = await self.plugin.api_pool()
+        self.assertEqual(view["ok"]["preferences"]["public_view"], "list")
+        bad = await self.call(
+            self.plugin.api_pool_preference, {"public_view": "grid"}
+        )
+        self.assertEqual(bad["status"], 400)
+
     async def test_global_hard_cap_save(self):
         commit = AsyncMock()
         self.plugin._commit_upstream_config = commit

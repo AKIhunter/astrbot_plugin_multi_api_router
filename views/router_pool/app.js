@@ -102,7 +102,17 @@ let editingGroup = null;
 let memberDraft = [];
 let scheduleDraft = [];
 let scheduleSeq = 1;
-let publicView = localStorage.getItem("routerPoolPublicView") === "list" ? "list" : "cards";
+function readLocalViewPreference() {
+  try {
+    return localStorage.getItem("routerPoolPublicView");
+  } catch {
+    // 宿主 iframe 是 sandbox 且没有 allow-same-origin，访问 localStorage 会抛 SecurityError。
+    return null;
+  }
+}
+const localViewPreference = readLocalViewPreference();
+let publicView = localViewPreference === "list" ? "list" : "cards";
+let viewPreferenceReady = Boolean(localViewPreference);
 let membershipSaving = false;
 
 function showSaveBar(message, isError = false) {
@@ -157,6 +167,13 @@ function providerId(node) {
 async function load() {
   try {
     state = await bridge.apiGet("pool");
+    if (!viewPreferenceReady) {
+      const serverView = state.preferences?.public_view;
+      if (serverView === "cards" || serverView === "list") {
+        publicView = serverView;
+      }
+      viewPreferenceReady = true;
+    }
     renderAll();
   } catch (error) {
     showToast(error.message || "读取公共池失败", true);
@@ -979,7 +996,13 @@ groupSearch.addEventListener("input", renderGroupList);
 for (const button of document.querySelectorAll("[data-public-view]")) {
   button.addEventListener("click", () => {
     publicView = button.dataset.publicView === "list" ? "list" : "cards";
-    localStorage.setItem("routerPoolPublicView", publicView);
+    viewPreferenceReady = true;
+    try {
+      localStorage.setItem("routerPoolPublicView", publicView);
+    } catch {
+      // 宿主 iframe 禁止本地存储时，用后端偏好文件持久化。
+    }
+    bridge.apiPost("pool/preference", { public_view: publicView }).catch(() => {});
     renderPublicList();
   });
 }

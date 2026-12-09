@@ -2734,6 +2734,36 @@ class MultiApiRouterPlugin(Star):
         except Exception:
             return Path(get_astrbot_data_path()) / "plugin_data" / PLUGIN_NAME
 
+    def _ui_preferences_path(self) -> Path:
+        return self._router_model_dir() / "ui_preferences.json"
+
+    def _ui_preferences(self) -> dict:
+        """读取插件页面展示偏好；文件不存在或损坏时回到默认卡片视图。"""
+        try:
+            data = json.loads(self._ui_preferences_path().read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        public_view = str(data.get("public_view") or "").strip()
+        return {"public_view": public_view if public_view in {"cards", "list"} else "cards"}
+
+    def _save_ui_preferences(self, updates: Mapping) -> dict:
+        preferences = self._ui_preferences()
+        preferences.update(
+            (str(key), value) for key, value in updates.items() if isinstance(key, str)
+        )
+        path = self._ui_preferences_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = path.with_suffix(".tmp")
+        temp_path.write_text(
+            json.dumps(preferences, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        os.chmod(temp_path, 0o600)
+        temp_path.replace(path)
+        return preferences
+
     def _prepare_router_model(self) -> None:
         """启动时自动迁移到独立 router_model.json，旧配置保持不变。"""
         try:
@@ -3803,6 +3833,12 @@ class MultiApiRouterPlugin(Star):
             "测试单个公共池 API",
         )
         self.context.register_web_api(
+            f"/{PLUGIN_NAME}/pool/preference",
+            self.api_pool_preference,
+            ["POST"],
+            "保存公共池展示偏好",
+        )
+        self.context.register_web_api(
             f"/{PLUGIN_NAME}/pool/group/save",
             self.api_pool_group_save,
             ["POST"],
@@ -4640,6 +4676,7 @@ class MultiApiRouterPlugin(Star):
                 "warnings": list(self._migration_report.get("warnings") or []),
                 "error": self._migration_report.get("error", ""),
             },
+            "preferences": self._ui_preferences(),
             "nodes": [
                 self._pool_node_view(node)
                 for node in model.get("nodes") or []
@@ -4863,6 +4900,22 @@ class MultiApiRouterPlugin(Star):
                 "node": self._pool_node_view(node),
             }
         )
+
+    async def api_pool_preference(self):
+        payload = await request.json(default={})
+        if not isinstance(payload, dict):
+            return error_response("请求体必须是 JSON 对象", status_code=400)
+        if set(payload) - {"public_view"}:
+            return error_response("只支持 public_view 字段", status_code=400)
+        public_view = str(payload.get("public_view") or "").strip()
+        if public_view not in {"cards", "list"}:
+            return error_response("public_view 只能是 cards 或 list", status_code=400)
+        try:
+            preferences = self._save_ui_preferences({"public_view": public_view})
+        except Exception:
+            logger.exception("[MultiApiRouter] 保存页面展示偏好失败")
+            return error_response("保存展示偏好失败，请查看日志", status_code=500)
+        return json_response({"preferences": preferences})
 
     @staticmethod
     def _normalize_model_api_base(value: Any) -> str:
