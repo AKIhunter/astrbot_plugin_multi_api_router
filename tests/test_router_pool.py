@@ -89,6 +89,24 @@ class MigrationTests(unittest.TestCase):
             self.assertNotIn("api_key", group)
             self.assertNotIn("base_url", group)
 
+    def test_placeholder_default_slots_do_not_create_nodes(self):
+        config = {
+            f"upstream_{slot}": {
+                "enabled": False,
+                "api_type": "chat",
+                "name": "SiliconFlow",
+                "api_base": "https://api.siliconflow.cn/v1",
+                "api_key": "",
+                "model": "",
+                "priority": slot * 10,
+            }
+            for slot in range(1, 51)
+        }
+        model, report = router_pool.migrate_legacy_config(config)
+        self.assertEqual(model["nodes"], [])
+        self.assertEqual(report["created_nodes"], [])
+        self.assertIsNotNone(router_pool.default_group(model))
+
     def test_empty_route_still_creates_empty_default_group(self):
         config = {"upstream_1": legacy_upstream(1, enabled=False)}
         model, report = router_pool.migrate_legacy_config(config)

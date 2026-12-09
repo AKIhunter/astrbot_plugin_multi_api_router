@@ -162,11 +162,18 @@ def _safe_text(value: Any, limit: int = 2048) -> str:
 
 
 def _raw_has_data(raw: Any) -> bool:
+    """判断槽位是否真的有用户配置。
+
+    AstrBot 会把缺失的 upstream_N 补齐成带默认名称/Base 的占位对象；
+    只有 Key 或模型非空时才说明用户真的配置过，不能把占位默认值迁进
+    公共池。
+    """
     if not isinstance(raw, Mapping):
         return False
-    return any(str(raw.get(key) or "").strip() for key in (
-        "name", "api_base", "api_key", "model",
-    ))
+    return bool(
+        str(raw.get("api_key") or "").strip()
+        or str(raw.get("model") or "").strip()
+    )
 
 
 def _raw_complete(raw: Any) -> bool:
