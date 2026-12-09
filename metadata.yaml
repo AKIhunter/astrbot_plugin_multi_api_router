@@ -25,3 +25,6 @@ tags:
 views:
   - name: upstreams
     description: 管理上游、优先级与健康检查结果
+  - name: router_pool
+    title: 公共池与路由组
+    description: 公共 API 池、路由组策略、时段组配置与 Provider ID

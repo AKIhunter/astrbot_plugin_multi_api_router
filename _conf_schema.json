@@ -18,6 +18,23 @@
     "invisible": true,
     "hint": "已锁定：该 ID 是所有下游插件（BiliBot、AB 档案等）引用路由的固定标识，改名会让它们找不到 Provider。运行时强制使用 multi_api_router，此值仅展示。"
   },
+  "standalone_hard_timeout_enabled": {
+    "description": "散节点防挂死硬上限开关",
+    "type": "bool",
+    "default": false,
+    "hint": "只作用于新的 multi_api_router:api_* 散节点。关闭时 Router 不给散节点加任何超时；打开时用下面的秒数同时设置 SDK timeout 和外层硬上限。旧 multi_api_router:upstream_N 与路由组不受影响。"
+  },
+  "standalone_hard_timeout_seconds": {
+    "description": "散节点防挂死硬上限（秒）",
+    "type": "int",
+    "default": 600,
+    "slider": {
+      "min": 1,
+      "max": 3600,
+      "step": 10
+    },
+    "hint": "默认 600 秒；只在开关打开时生效。"
+  },
   "request_timeout_seconds": {
     "description": "每个上游的请求超时（秒）",
     "type": "int",

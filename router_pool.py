@@ -1,0 +1,871 @@
+"""公共池 API 与路由组的数据模型、迁移和校验。
+
+本模块只处理纯数据，不依赖 AstrBot，便于离线测试。连接信息（Base URL、
+Key 引用、模型、能力）放在 ``nodes``；超时、重试、降级、预算和排序只放在
+``groups``。旧 ``upstream_N`` 配置通过 ``migrate_legacy_config`` 读成节点和
+默认组，旧配置本身不修改。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from copy import deepcopy
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping
+
+SCHEMA_VERSION = 2
+MIGRATION_VERSION = 1
+MODEL_FILENAME = "router_model.json"
+BACKUP_DIRNAME = "backups"
+
+DEFAULT_GROUP_NAME = "默认路由"
+DEFAULT_GROUP_NUMBER = 1
+GROUP_STANDARD = "standard"
+GROUP_TIME_SLOT = "time_slot"
+GROUP_TYPES = {GROUP_STANDARD, GROUP_TIME_SLOT}
+
+CHAT_COMPATIBLE_TYPES = {"chat", "image_to_text", "multimodal"}
+API_TYPE_LABELS = {
+    "chat": "聊天",
+    "image_generation": "文/生图",
+    "image_to_text": "图转文",
+    "embedding": "Embedding",
+    "rerank": "Rerank",
+    "stt": "STT",
+    "tts": "TTS",
+    "asr": "ASR",
+    "multimodal": "多模态",
+}
+
+# 与 main.py 的 CAPABILITY_* 保持一致；这里独立一份，避免数据层反向依赖宿主。
+CAPABILITY_KEYS = ("text", "image", "audio", "tool_use")
+API_TYPE_CAPABILITIES = {
+    "chat": {"text": True, "image": False, "audio": False, "tool_use": True},
+    "image_generation": {"text": True, "image": False, "audio": False, "tool_use": False},
+    "image_to_text": {"text": True, "image": True, "audio": False, "tool_use": False},
+    "embedding": {"text": True, "image": False, "audio": False, "tool_use": False},
+    "rerank": {"text": True, "image": False, "audio": False, "tool_use": False},
+    "stt": {"text": False, "image": False, "audio": True, "tool_use": False},
+    "tts": {"text": False, "image": False, "audio": True, "tool_use": False},
+    "asr": {"text": False, "image": False, "audio": True, "tool_use": False},
+}
+CAPABILITY_EDITABLE_TYPES = {"multimodal"}
+DEFAULT_MULTIMODAL_CAPABILITIES = {
+    "text": True,
+    "image": True,
+    "audio": False,
+    "tool_use": True,
+}
+
+# 错误分类 token 覆盖 main.py 里 classify() 的全部结果；默认组复制旧行为，
+# 两份列表都覆盖全部 token，但运行时会继续遵守旧 disposition，认证/额度不会
+# 因为出现在 retry_on 里就被原地重试。
+ERROR_TOKENS = (
+    "timeout",
+    "connection",
+    "5xx",
+    "429",
+    "auth",
+    "quota",
+    "not_found",
+    "invalid_request",
+    "client",
+    "config",
+    "unknown",
+)
+ALL_ERROR_TOKENS = list(ERROR_TOKENS)
+CATEGORY_TO_TOKEN = {
+    "timeout": "timeout",
+    "connection_error": "connection",
+    "http_5xx": "5xx",
+    "http_429": "429",
+    "authentication_error": "auth",
+    "quota_exhausted": "quota",
+    "not_found": "not_found",
+    "invalid_request": "invalid_request",
+    "client_error": "client",
+    "configuration_error": "config",
+    "model_execution_error": "unknown",
+}
+
+# 新组默认值：只作为创建新组时的起点，不是针对生产流量调过的定值。
+NEW_GROUP_POLICY_DEFAULTS = {
+    "per_try_timeout_seconds": 35,
+    "total_budget_seconds": 100,
+    "retry_count_per_node": 1,
+    "retry_interval_seconds": 1.0,
+    "max_nodes": 3,
+    "max_attempts": 4,
+    "retry_on": list(ALL_ERROR_TOKENS),
+    "degrade_on": list(ALL_ERROR_TOKENS),
+    "max_input_chars": 262144,
+    "max_output_tokens": 4096,
+    "empty_response_degrade": False,
+}
+POLICY_INT_BOUNDS = {
+    "per_try_timeout_seconds": (1, 600),
+    "total_budget_seconds": (1, 600),
+    "retry_count_per_node": (0, 5),
+    "max_nodes": (1, 50),
+    "max_attempts": (1, 100),
+    "max_input_chars": (1000, 2_000_000),
+    "max_output_tokens": (1, 131072),
+}
+TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _bounded_int(value: Any, default: int, low: int, high: int) -> int:
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError, OverflowError):
+        parsed = default
+    return max(low, min(high, parsed))
+
+
+def _bounded_float(value: Any, default: float, low: float, high: float) -> float:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError, OverflowError):
+        parsed = default
+    return max(low, min(high, parsed))
+
+
+def empty_model() -> dict:
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "migration_version": 0,
+        "default_group_id": "",
+        "nodes": [],
+        "groups": [],
+        "created_at": _now_iso(),
+        "updated_at": _now_iso(),
+    }
+
+
+def _safe_text(value: Any, limit: int = 2048) -> str:
+    return str(value or "").strip()[:limit]
+
+
+def _raw_has_data(raw: Any) -> bool:
+    if not isinstance(raw, Mapping):
+        return False
+    return any(str(raw.get(key) or "").strip() for key in (
+        "name", "api_base", "api_key", "model",
+    ))
+
+
+def _raw_complete(raw: Any) -> bool:
+    return isinstance(raw, Mapping) and all(
+        str(raw.get(key) or "").strip() for key in ("api_base", "api_key", "model")
+    )
+
+
+def _legacy_api_type(raw: Mapping) -> str:
+    api_type = str(raw.get("api_type") or "chat").strip().lower()
+    return api_type if api_type in API_TYPE_LABELS else "chat"
+
+
+def _legacy_route_enabled(raw: Mapping) -> bool:
+    """与 main.MultiApiRouterProvider._route_enabled 同口径。"""
+    if not isinstance(raw, Mapping):
+        return False
+    if "route_enabled" in raw:
+        return bool(raw.get("route_enabled"))
+    if "enabled" in raw:
+        return bool(raw.get("enabled"))
+    return _raw_complete(raw)
+
+
+def legacy_capability_flags(raw: Mapping) -> dict:
+    source = raw if isinstance(raw, Mapping) else {}
+    api_type = _legacy_api_type(source)
+    if api_type in CAPABILITY_EDITABLE_TYPES:
+        flags = {}
+        for key in CAPABILITY_KEYS:
+            field = {
+                "text": "supports_text",
+                "image": "supports_image",
+                "audio": "supports_audio",
+                "tool_use": "supports_tools",
+            }[key]
+            flags[key] = bool(source.get(field, DEFAULT_MULTIMODAL_CAPABILITIES[key]))
+        return flags
+    flags = dict(API_TYPE_CAPABILITIES.get(api_type, API_TYPE_CAPABILITIES["chat"]))
+    if api_type in CHAT_COMPATIBLE_TYPES:
+        flags["tool_use"] = bool(source.get("supports_tools", True))
+    else:
+        flags["tool_use"] = False
+    return flags
+
+
+def _parse_extra_body(raw: Mapping) -> dict:
+    extra = raw.get("extra_body")
+    if isinstance(extra, str):
+        text = extra.strip()
+        if not text:
+            return {}
+        try:
+            parsed = json.loads(text)
+        except (TypeError, ValueError):
+            return {}
+        return dict(parsed) if isinstance(parsed, dict) else {}
+    return dict(extra) if isinstance(extra, dict) else {}
+
+
+def _legacy_priority(raw: Mapping, slot: int) -> int:
+    try:
+        return int(raw.get("priority", slot * 10))
+    except (TypeError, ValueError):
+        return slot * 10
+
+
+def legacy_node(slot: int, raw: Mapping) -> dict:
+    """把旧槽位读成稳定节点；Key 只存引用，不复制明文。"""
+    api_type = _legacy_api_type(raw)
+    name = (
+        _safe_text(raw.get("name"), 80)
+        or _safe_text(raw.get("model"), 256)
+        or f"API {slot}"
+    )
+    capabilities = legacy_capability_flags(raw)
+    extra_body = _parse_extra_body(raw)
+    if "enable_thinking" not in raw and isinstance(raw.get("extra_body"), str):
+        extra_body.pop("enable_thinking", None)
+    return {
+        "id": f"api_upstream_{slot}",
+        "name": name,
+        "api_type": api_type,
+        "base_url": _safe_text(raw.get("api_base")),
+        "api_key_ref": f"config://upstream_{slot}.api_key",
+        "model": _safe_text(raw.get("model"), 256),
+        "capabilities": [key for key in CAPABILITY_KEYS if capabilities.get(key)],
+        "enabled": _raw_complete(raw),
+        "legacy_slot": slot,
+        "extra_body": extra_body,
+        "enable_thinking": bool(raw.get("enable_thinking", False)),
+    }
+
+
+def default_group_policy(config: Mapping | None) -> dict:
+    """默认组完整复制旧全局值，避免 multi_api_router 行为突变。"""
+    cfg = config if isinstance(config, Mapping) else {}
+    per_try = _bounded_int(cfg.get("request_timeout_seconds"), 45, 5, 600)
+    total = _bounded_int(cfg.get("route_timeout_seconds"), 90, 5, 600)
+    retry = _bounded_int(cfg.get("upstream_retry_count"), 1, 0, 5)
+    max_nodes = _bounded_int(cfg.get("max_attempts"), 3, 1, 5)
+    return {
+        "per_try_timeout_seconds": per_try,
+        "total_budget_seconds": total,
+        "retry_count_per_node": retry,
+        "retry_interval_seconds": _bounded_float(
+            cfg.get("retry_interval_seconds"), 1.0, 0, 3600
+        ),
+        "max_nodes": max_nodes,
+        "max_attempts": max(1, max_nodes * (retry + 1)),
+        "retry_on": list(ALL_ERROR_TOKENS),
+        "degrade_on": list(ALL_ERROR_TOKENS),
+        "max_input_chars": _bounded_int(
+            cfg.get("max_input_chars"), 256 * 1024, 1000, 2_000_000
+        ),
+        "max_output_tokens": _bounded_int(
+            cfg.get("max_output_tokens"), 2048, 1, 131072
+        ),
+        "empty_response_degrade": False,
+    }
+
+
+def new_group_policy() -> dict:
+    return deepcopy(NEW_GROUP_POLICY_DEFAULTS)
+
+
+def _node_id_set(model: Mapping) -> dict[str, dict]:
+    return {
+        str(node.get("id")): node
+        for node in model.get("nodes") or []
+        if isinstance(node, dict) and node.get("id")
+    }
+
+
+def find_group(model: Mapping, group_id: str) -> dict | None:
+    for group in model.get("groups") or []:
+        if isinstance(group, dict) and str(group.get("id")) == group_id:
+            return group
+    return None
+
+
+def find_node(model: Mapping, node_id: str) -> dict | None:
+    for node in model.get("nodes") or []:
+        if isinstance(node, dict) and str(node.get("id")) == node_id:
+            return node
+    return None
+
+
+def default_group(model: Mapping) -> dict | None:
+    group_id = str(model.get("default_group_id") or "")
+    if group_id:
+        group = find_group(model, group_id)
+        if group is not None:
+            return group
+    for group in model.get("groups") or []:
+        if isinstance(group, dict) and group.get("default"):
+            return group
+    return None
+
+
+def next_group_number(model: Mapping) -> int:
+    numbers = [
+        int(group.get("number") or 0)
+        for group in model.get("groups") or []
+        if isinstance(group, dict)
+    ]
+    return max([DEFAULT_GROUP_NUMBER, *numbers]) + 1
+
+
+def group_provider_id(group: Mapping) -> str:
+    return f"multi_api_router:group_{int(group.get('number') or 0)}"
+
+
+def node_provider_id(node: Mapping) -> str:
+    return f"multi_api_router:{str(node.get('id') or '').strip()}"
+
+
+def groups_for_node(model: Mapping, node_id: str) -> list[dict]:
+    result = []
+    for group in model.get("groups") or []:
+        if not isinstance(group, dict):
+            continue
+        in_members = any(
+            isinstance(member, dict) and str(member.get("api_id")) == node_id
+            for member in group.get("members") or []
+        )
+        in_schedule = any(
+            isinstance(item, dict) and str(item.get("api_id")) == node_id
+            for item in group.get("schedule") or []
+        )
+        if in_members or in_schedule:
+            result.append({
+                "id": group.get("id"),
+                "number": group.get("number"),
+                "name": group.get("name"),
+                "type": group.get("type"),
+            })
+    return result
+
+
+def resolve_api_key(node: Mapping, config: Mapping | None) -> str:
+    """解析节点 Key：支持内联值和 config://upstream_N.api_key 引用。"""
+    inline = _safe_text(node.get("api_key"))
+    if inline:
+        return inline
+    ref = _safe_text(node.get("api_key_ref"))
+    if not ref.startswith("config://"):
+        return ""
+    target = ref[len("config://"):]
+    slot_text, _, field = target.partition(".")
+    match = re.fullmatch(r"upstream_(\d+)", slot_text)
+    if not match:
+        return ""
+    slot = int(match.group(1))
+    raw = (config or {}).get(f"upstream_{slot}")
+    if not isinstance(raw, Mapping):
+        return ""
+    key_name = field or "api_key"
+    return _safe_text(raw.get(key_name), 2048)
+
+
+def _route_member_order(node: Mapping, slot_priority: Mapping[int, int]) -> tuple:
+    slot = int(node.get("legacy_slot") or 0)
+    return (slot_priority.get(slot, slot * 10), slot)
+
+
+def migrate_legacy_config(
+    config: Mapping | None,
+    existing_model: Mapping | None = None,
+) -> tuple[dict, dict]:
+    """把旧配置合并成新模型，幂等且不删除已有节点/组成员。
+
+    只有首次迁移会生成默认组成员；后续只补缺失节点，不重复建组、不重置
+    成员顺序。旧配置的勾选状态由 main 的 ``_route_enabled`` 同口径读取。
+    """
+    cfg = config if isinstance(config, Mapping) else {}
+    model = deepcopy(existing_model) if isinstance(existing_model, Mapping) else empty_model()
+    model.setdefault("schema_version", SCHEMA_VERSION)
+    model.setdefault("migration_version", 0)
+    model.setdefault("nodes", [])
+    model.setdefault("groups", [])
+    model["nodes"] = [
+        node for node in model["nodes"] if isinstance(node, dict) and node.get("id")
+    ]
+    model["groups"] = [
+        group for group in model["groups"] if isinstance(group, dict) and group.get("id")
+    ]
+    nodes_by_id = _node_id_set(model)
+    report = {
+        "migrated": False,
+        "created_nodes": [],
+        "created_default_group": False,
+        "default_group_id": "",
+        "member_count": 0,
+        "route_enabled_count": 0,
+        "public_only_count": 0,
+        "warnings": [],
+    }
+
+    priority: dict[int, int] = {}
+    routed_nodes: list[dict] = []
+    for slot in range(1, 51):
+        raw = cfg.get(f"upstream_{slot}")
+        if not _raw_has_data(raw):
+            continue
+        node = legacy_node(slot, raw)
+        priority[slot] = _legacy_priority(raw, slot)
+        api_type = str(node.get("api_type") or "chat")
+        if _legacy_route_enabled(raw) and api_type in CHAT_COMPATIBLE_TYPES:
+            routed_nodes.append(node)
+        existing = nodes_by_id.get(node["id"])
+        if existing is None:
+            model["nodes"].append(node)
+            nodes_by_id[node["id"]] = node
+            report["created_nodes"].append(node["id"])
+        else:
+            # 旧配置是兼容槽位的连接信息来源；保留节点上的其他扩展字段。
+            for key in (
+                "name", "api_type", "base_url", "api_key_ref", "model",
+                "capabilities", "enabled", "legacy_slot", "extra_body",
+                "enable_thinking",
+            ):
+                existing[key] = node[key]
+
+    current_default = default_group(model)
+    if current_default is None:
+        used_numbers = {
+            int(group.get("number") or 0)
+            for group in model["groups"]
+        }
+        number = DEFAULT_GROUP_NUMBER
+        while number in used_numbers:
+            number += 1
+        group_id = f"group_{number}"
+        members = []
+        if int(model.get("migration_version") or 0) < MIGRATION_VERSION:
+            ordered = sorted(
+                routed_nodes,
+                key=lambda item: _route_member_order(item, priority),
+            )
+            members = [
+                {
+                    "api_id": node["id"],
+                    "order": (index + 1) * 10,
+                    "enabled": True,
+                }
+                for index, node in enumerate(ordered)
+            ]
+        current_default = {
+            "id": group_id,
+            "number": number,
+            "name": DEFAULT_GROUP_NAME,
+            "type": GROUP_STANDARD,
+            "default": True,
+            "members": members,
+            "policy": default_group_policy(cfg),
+            "schedule": [],
+            "created_at": _now_iso(),
+            "updated_at": _now_iso(),
+        }
+        model["groups"].append(current_default)
+        report["created_default_group"] = True
+    else:
+        # 默认组必须且只能有一个；禁止改名/删除由写入接口继续保证。
+        for group in model["groups"]:
+            if group is not current_default:
+                group["default"] = False
+        current_default["default"] = True
+        current_default["type"] = GROUP_STANDARD
+        current_default["name"] = DEFAULT_GROUP_NAME
+        current_default.setdefault("members", [])
+        current_default.setdefault("policy", default_group_policy(cfg))
+        current_default.setdefault("schedule", [])
+    model["default_group_id"] = str(current_default["id"])
+    report["default_group_id"] = str(current_default["id"])
+
+    if int(model.get("migration_version") or 0) < MIGRATION_VERSION:
+        model["migration_version"] = MIGRATION_VERSION
+        report["migrated"] = True
+    model["schema_version"] = SCHEMA_VERSION
+    model["updated_at"] = _now_iso()
+
+    routed_ids = {node["id"] for node in routed_nodes}
+    report["route_enabled_count"] = len(routed_ids)
+    report["member_count"] = len(current_default.get("members") or [])
+    report["public_only_count"] = max(
+        0,
+        len(model["nodes"]) - len(
+            {
+                str(member.get("api_id"))
+                for member in current_default.get("members") or []
+                if isinstance(member, dict)
+            }
+        ),
+    )
+    if not routed_ids:
+        report["warnings"].append("没有 API 勾选参与路由；默认路由组保持为空。")
+    return model, report
+
+
+def _write_private_file(path: Path, payload: str, mode: int = 0o600) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(payload, encoding="utf-8")
+    os.chmod(tmp, mode)
+    tmp.replace(path)
+    return path
+
+
+def backup_legacy_config(config: Mapping, data_dir: str | Path) -> Path:
+    """迁移前备份旧配置，包含密钥，文件权限固定 0600。"""
+    directory = Path(data_dir)
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    path = directory / BACKUP_DIRNAME / f"legacy_config_backup_{timestamp}.json"
+    suffix = 1
+    while path.exists():
+        path = directory / BACKUP_DIRNAME / (
+            f"legacy_config_backup_{timestamp}_{suffix}.json"
+        )
+        suffix += 1
+    return _write_private_file(
+        path,
+        json.dumps(config, ensure_ascii=False, indent=2, default=str),
+    )
+
+
+def model_path(data_dir: str | Path) -> Path:
+    return Path(data_dir) / MODEL_FILENAME
+
+
+def load_model(data_dir: str | Path) -> dict | None:
+    path = model_path(data_dir)
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        try:
+            path.replace(path.with_name(f"{MODEL_FILENAME}.corrupt-{stamp}"))
+        except OSError:
+            pass
+        return None
+    if not isinstance(payload, dict) or not isinstance(payload.get("nodes"), list):
+        return None
+    return payload
+
+
+def save_model(model: Mapping, data_dir: str | Path) -> Path:
+    """原子写入模型；已有文件先滚动备份到 router_model.json.bak。"""
+    path = model_path(data_dir)
+    if path.exists():
+        try:
+            backup = path.with_suffix(path.suffix + ".bak")
+            _write_private_file(backup, path.read_text(encoding="utf-8"))
+        except OSError:
+            pass
+    payload = json.dumps(model, ensure_ascii=False, indent=2, default=str)
+    return _write_private_file(path, payload)
+
+
+def load_or_migrate(
+    config: Mapping | None,
+    data_dir: str | Path,
+    *,
+    persist: bool = True,
+) -> tuple[dict, dict]:
+    existing = load_model(data_dir)
+    model, report = migrate_legacy_config(config, existing)
+    if not persist:
+        return model, report
+    first_migration = existing is None or int(
+        existing.get("migration_version") or 0
+    ) < MIGRATION_VERSION
+    if first_migration and isinstance(config, Mapping):
+        backup_legacy_config(config, data_dir)
+    if existing is None or model != existing:
+        save_model(model, data_dir)
+    return model, report
+
+
+def validate_policy(payload: Mapping | None, base: Mapping | None = None) -> dict:
+    source = payload if isinstance(payload, Mapping) else {}
+    policy = deepcopy(base) if isinstance(base, Mapping) else new_group_policy()
+    for key, (low, high) in POLICY_INT_BOUNDS.items():
+        if key in source:
+            policy[key] = _bounded_int(source[key], int(policy[key]), low, high)
+        else:
+            policy[key] = _bounded_int(policy.get(key), NEW_GROUP_POLICY_DEFAULTS[key], low, high)
+    if "retry_interval_seconds" in source:
+        policy["retry_interval_seconds"] = _bounded_float(
+            source["retry_interval_seconds"],
+            float(policy.get("retry_interval_seconds", 1.0)),
+            0,
+            3600,
+        )
+    else:
+        policy["retry_interval_seconds"] = _bounded_float(
+            policy.get("retry_interval_seconds"), 1.0, 0, 3600
+        )
+    for key in ("retry_on", "degrade_on"):
+        value = source.get(key, policy.get(key))
+        if not isinstance(value, list):
+            raise ValueError(f"{key} 必须是数组")
+        normalized = []
+        for item in value:
+            token = str(item or "").strip()
+            if token not in ERROR_TOKENS:
+                raise ValueError(f"{key} 含不支持的错误类型: {token}")
+            if token not in normalized:
+                normalized.append(token)
+        policy[key] = normalized
+    if "empty_response_degrade" in source:
+        policy["empty_response_degrade"] = bool(source["empty_response_degrade"])
+    else:
+        policy["empty_response_degrade"] = bool(policy.get("empty_response_degrade", False))
+    return policy
+
+
+def _validate_members(model: Mapping, members: Any) -> list[dict]:
+    if members is None:
+        return []
+    if not isinstance(members, list):
+        raise ValueError("members 必须是数组")
+    node_ids = set(_node_id_set(model))
+    result = []
+    seen_api: set[str] = set()
+    seen_order: set[int] = set()
+    for index, item in enumerate(members):
+        if not isinstance(item, Mapping):
+            raise ValueError(f"members[{index}] 必须是对象")
+        api_id = _safe_text(item.get("api_id"), 128)
+        if api_id not in node_ids:
+            raise ValueError(f"members[{index}] 引用了不存在的 API: {api_id}")
+        try:
+            order = int(item.get("order"))
+        except (TypeError, ValueError):
+            raise ValueError(f"members[{index}] 的 order 必须是整数")
+        if order < 1 or order > 10000:
+            raise ValueError(f"members[{index}] 的 order 必须在 1 到 10000 之间")
+        if api_id in seen_api:
+            raise ValueError(f"同一个组内不能重复添加 API: {api_id}")
+        if order in seen_order:
+            raise ValueError(f"同一个组内的 order 不能重复: {order}")
+        seen_api.add(api_id)
+        seen_order.add(order)
+        result.append({
+            "api_id": api_id,
+            "order": order,
+            "enabled": bool(item.get("enabled", True)),
+        })
+    return sorted(result, key=lambda row: (row["order"], row["api_id"]))
+
+
+def _validate_schedule(model: Mapping, schedule: Any) -> list[dict]:
+    if schedule is None:
+        return []
+    if not isinstance(schedule, list):
+        raise ValueError("schedule 必须是数组")
+    node_ids = set(_node_id_set(model))
+    result = []
+    for index, item in enumerate(schedule):
+        if not isinstance(item, Mapping):
+            raise ValueError(f"schedule[{index}] 必须是对象")
+        api_id = _safe_text(item.get("api_id"), 128)
+        if api_id not in node_ids:
+            raise ValueError(f"schedule[{index}] 引用了不存在的 API: {api_id}")
+        start = _safe_text(item.get("start"), 5)
+        end = _safe_text(item.get("end"), 5)
+        if not TIME_RE.fullmatch(start) or not TIME_RE.fullmatch(end):
+            raise ValueError(
+                f"schedule[{index}] 的 start/end 必须是 HH:MM；"
+                "跨天、时区、重叠和星期规则待确认，本次不解释"
+            )
+        days = item.get("days")
+        if days is None:
+            days = []
+        if not isinstance(days, list):
+            raise ValueError(f"schedule[{index}] 的 days 必须是数组")
+        normalized_days = []
+        for day in days:
+            try:
+                value = int(day)
+            except (TypeError, ValueError):
+                raise ValueError(f"schedule[{index}] 的 days 含非法值: {day}")
+            if value < 0 or value > 6:
+                raise ValueError(f"schedule[{index}] 的 days 必须在 0 到 6 之间")
+            if value not in normalized_days:
+                normalized_days.append(value)
+        result.append({
+            "id": _safe_text(item.get("id"), 32) or f"slot_{index + 1}",
+            "api_id": api_id,
+            "start": start,
+            "end": end,
+            "days": sorted(normalized_days),
+            "enabled": bool(item.get("enabled", True)),
+        })
+    return result
+
+
+def create_group(model: dict, name: Any, group_type: Any = GROUP_STANDARD) -> dict:
+    clean_name = _safe_text(name, 80)
+    if not clean_name:
+        raise ValueError("组名不能为空")
+    kind = _safe_text(group_type, 16) or GROUP_STANDARD
+    if kind not in GROUP_TYPES:
+        raise ValueError(f"组类型无效，可选值: {sorted(GROUP_TYPES)}")
+    number = next_group_number(model)
+    group = {
+        "id": f"group_{number}",
+        "number": number,
+        "name": clean_name,
+        "type": kind,
+        "default": False,
+        "members": [],
+        "policy": new_group_policy() if kind == GROUP_STANDARD else {},
+        "schedule": [],
+        "created_at": _now_iso(),
+        "updated_at": _now_iso(),
+    }
+    model.setdefault("groups", []).append(group)
+    model["updated_at"] = _now_iso()
+    return group
+
+
+def update_group(model: dict, group_id: str, payload: Mapping) -> dict:
+    group = find_group(model, group_id)
+    if group is None:
+        raise ValueError(f"路由组不存在: {group_id}")
+    if not isinstance(payload, Mapping):
+        raise ValueError("组配置必须是对象")
+    is_default = bool(group.get("default")) or group_id == str(
+        model.get("default_group_id") or ""
+    )
+    if "name" in payload:
+        name = _safe_text(payload.get("name"), 80)
+        if not name:
+            raise ValueError("组名不能为空")
+        if is_default and name != DEFAULT_GROUP_NAME:
+            raise ValueError("“默认路由”组禁止改名")
+        group["name"] = name
+    if "type" in payload:
+        kind = _safe_text(payload.get("type"), 16)
+        if kind not in GROUP_TYPES:
+            raise ValueError(f"组类型无效，可选值: {sorted(GROUP_TYPES)}")
+        if is_default and kind != GROUP_STANDARD:
+            raise ValueError("“默认路由”组必须是标准路由组")
+        if group.get("type") != kind:
+            # 类型切换会改变执行语义，本次只允许创建时确定。
+            raise ValueError("路由组类型创建后不可切换；请新建对应类型的组")
+    if is_default:
+        group["type"] = GROUP_STANDARD
+        group["name"] = DEFAULT_GROUP_NAME
+    if "members" in payload:
+        if group.get("type") == GROUP_TIME_SLOT:
+            raise ValueError("时段组不使用 members；请编辑时间段")
+        group["members"] = _validate_members(model, payload.get("members"))
+    if "policy" in payload:
+        if group.get("type") == GROUP_TIME_SLOT:
+            raise ValueError("时段组没有降级/重试策略")
+        group["policy"] = validate_policy(payload.get("policy"), group.get("policy"))
+    if "schedule" in payload:
+        if group.get("type") != GROUP_TIME_SLOT:
+            raise ValueError("只有时段组可以编辑 schedule")
+        group["schedule"] = _validate_schedule(model, payload.get("schedule"))
+    group["updated_at"] = _now_iso()
+    model["updated_at"] = _now_iso()
+    return group
+
+
+def delete_group(model: dict, group_id: str) -> None:
+    group = find_group(model, group_id)
+    if group is None:
+        raise ValueError(f"路由组不存在: {group_id}")
+    if group.get("default") or group_id == str(model.get("default_group_id") or ""):
+        raise ValueError("“默认路由”组禁止删除")
+    model["groups"] = [
+        item for item in model.get("groups") or [] if item is not group
+    ]
+    model["updated_at"] = _now_iso()
+
+
+def remove_legacy_nodes(model: dict, slots: set[int] | list[int]) -> list[str]:
+    """显式删除旧槽位时，把对应节点和组成员一并移除。
+
+    常规启动迁移不会调用这里；只有在用户保存删除清单后才执行。
+    """
+    ids = {f"api_upstream_{int(slot)}" for slot in slots}
+    if not ids:
+        return []
+    model["nodes"] = [
+        node for node in model.get("nodes") or []
+        if str(node.get("id")) not in ids
+    ]
+    for group in model.get("groups") or []:
+        if not isinstance(group, dict):
+            continue
+        group["members"] = [
+            member for member in group.get("members") or []
+            if str(member.get("api_id")) not in ids
+        ]
+    model["updated_at"] = _now_iso()
+    return sorted(ids)
+
+
+def add_member(model: dict, group_id: str, api_id: str, order: int | None = None) -> dict:
+    group = find_group(model, group_id)
+    if group is None:
+        raise ValueError(f"路由组不存在: {group_id}")
+    if group.get("type") == GROUP_TIME_SLOT:
+        raise ValueError("时段组不使用 members；请编辑时间段")
+    members = list(group.get("members") or [])
+    existing = next(
+        (item for item in members if str(item.get("api_id")) == api_id), None
+    )
+    if existing is not None:
+        if order is not None:
+            existing["order"] = int(order)
+        existing["enabled"] = True
+    else:
+        if order is None:
+            order = max(
+                [int(item.get("order") or 0) for item in members] or [0]
+            ) + 10
+        members.append({"api_id": api_id, "order": int(order), "enabled": True})
+    group["members"] = _validate_members(model, members)
+    group["updated_at"] = _now_iso()
+    model["updated_at"] = _now_iso()
+    return group
+
+
+def remove_member(model: dict, group_id: str, api_id: str) -> dict:
+    group = find_group(model, group_id)
+    if group is None:
+        raise ValueError(f"路由组不存在: {group_id}")
+    group["members"] = [
+        item for item in group.get("members") or []
+        if str(item.get("api_id")) != api_id
+    ]
+    group["updated_at"] = _now_iso()
+    model["updated_at"] = _now_iso()
+    return group
+
+
+def health_snapshot(model: Mapping) -> dict:
+    return {
+        "node_count": len(model.get("nodes") or []),
+        "group_count": len(model.get("groups") or []),
+        "default_group_id": model.get("default_group_id"),
+    }

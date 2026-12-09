@@ -1218,6 +1218,9 @@ class ProviderRegistrationTests(unittest.IsolatedAsyncioTestCase):
                 set(manager.inst_map),
                 {
                     router_module.PROVIDER_TYPE,
+                    f"{router_module.GROUP_PROVIDER_PREFIX}1",
+                    f"{router_module.API_PROVIDER_PREFIX}upstream_1",
+                    f"{router_module.API_PROVIDER_PREFIX}upstream_2",
                     f"{router_module.PINNED_PROVIDER_PREFIX}1",
                     f"{router_module.PINNED_PROVIDER_PREFIX}2",
                 },
@@ -1226,15 +1229,15 @@ class ProviderRegistrationTests(unittest.IsolatedAsyncioTestCase):
                 [item.slot for item in plugin.router.upstreams],
                 [1],
             )
+            # 默认组只收勾选路由的成员；公共池散节点仍单独注册。
             self.assertEqual(
                 [item.slot for item in plugin.router._all_upstreams],
-                [1, 2],
+                [1],
             )
-            self.assertEqual(
-                {row["id"] for row in manager.provider_sources_config},
-                {"多 API 路由（自动）", "api-1", "api-2"},
-            )
-            source_ids = {row["id"] for row in manager.provider_sources_config}
+            source_ids = {
+                row["id"] for row in manager.provider_sources_config
+            }
+            self.assertEqual(len(source_ids), 6)
             self.assertTrue(all(
                 row["provider_source_id"] in source_ids
                 for row in manager.providers_config
@@ -1244,7 +1247,7 @@ class ProviderRegistrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 {row["id"] for row in manager.provider_sources_config}, source_ids
             )
-            self.assertEqual(len(manager.provider_sources_config), 3)
+            self.assertEqual(len(manager.provider_sources_config), 6)
         finally:
             for provider in plugin._router_instances:
                 await plugin._close_router_instance(provider)
@@ -1279,18 +1282,19 @@ class ProviderRegistrationTests(unittest.IsolatedAsyncioTestCase):
         provider_id = await plugin._install_router_providers()
         try:
             self.assertEqual(provider_id, router_module.PROVIDER_TYPE)
-            # 父节点被撤销，但子 Provider 照常注册。
+            # 父节点被撤销，但路由组、散节点和旧指定上游照常注册。
             self.assertNotIn(router_module.PROVIDER_TYPE, manager.inst_map)
             pinned_id = f"{router_module.PINNED_PROVIDER_PREFIX}1"
             self.assertIn(pinned_id, manager.inst_map)
             self.assertEqual(
                 {row["id"] for row in manager.providers_config},
-                {pinned_id},
+                {
+                    f"{router_module.GROUP_PROVIDER_PREFIX}1",
+                    f"{router_module.API_PROVIDER_PREFIX}upstream_1",
+                    pinned_id,
+                },
             )
-            self.assertEqual(
-                {row["id"] for row in manager.provider_sources_config},
-                {"api-1"},
-            )
+            self.assertEqual(len(manager.provider_sources_config), 3)
 
             # 子 Provider 仍可被直接点名调用。
             pinned = manager.inst_map[pinned_id]

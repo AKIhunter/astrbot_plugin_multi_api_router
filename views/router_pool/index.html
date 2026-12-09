@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>公共池与路由组</title>
+    <link rel="stylesheet" href="./style.css?v=1.4.0" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">MULTI API ROUTER</p>
+        <h1>公共池与路由组</h1>
+        <p class="subtitle" id="subtitle">正在读取公共池</p>
+      </div>
+      <div class="topbar-actions">
+        <a class="button secondary" href="../upstreams/">旧版上游配置</a>
+        <button class="button secondary" id="refresh-button" type="button">刷新</button>
+        <button class="button secondary" id="new-group-button" type="button">新建路由组</button>
+        <button class="button" id="new-node-button" type="button">新建 API</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="summary" aria-label="公共池摘要">
+        <div><strong id="node-count">0</strong><span>公共池 API</span></div>
+        <div><strong id="assigned-count">0</strong><span>已进组</span></div>
+        <div><strong id="group-count">0</strong><span>路由组</span></div>
+        <div><strong id="hard-cap-state">关闭</strong><span>散节点硬上限</span></div>
+      </section>
+
+      <section class="global-strip" aria-label="散节点硬上限">
+        <div class="global-strip-copy">
+          <strong>散节点防挂死硬上限</strong>
+          <span>只作用于 <code>multi_api_router:api_*</code> 散节点；关闭时 Router 不加任何超时。路由组不受影响。</span>
+        </div>
+        <label class="inline-check">
+          <input type="checkbox" id="hard-cap-enabled" />
+          <span>启用</span>
+        </label>
+        <label class="hard-cap-seconds">
+          <span>上限（秒）</span>
+          <input type="number" id="hard-cap-seconds" min="1" max="3600" step="10" value="600" />
+        </label>
+        <button class="button secondary" id="save-global-button" type="button">保存全局</button>
+      </section>
+
+      <nav class="tabs" aria-label="公共池与组池">
+        <button class="tab active" id="tab-public" type="button" data-tab="public">公共池</button>
+        <button class="tab" id="tab-groups" type="button" data-tab="groups">组池</button>
+      </nav>
+
+      <section id="public-panel" class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>公共池 API</h2>
+            <p class="panel-hint">所有 API 都在这里展示；按别名、ID 或模型查询。新增 API 默认只进公共池，不自动加入任何组。</p>
+          </div>
+          <input class="search" id="public-search" type="search" placeholder="搜索别名 / API ID / 模型" />
+        </div>
+        <div class="card-grid" id="public-list" aria-live="polite"></div>
+      </section>
+
+      <section id="group-panel" class="panel" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>组池</h2>
+            <p class="panel-hint">所有路由组都在这里展示；按组名或组号查询。一个 API 可以进入多个组，顺序和启停写在成员关系里。</p>
+          </div>
+          <input class="search" id="group-search" type="search" placeholder="搜索组名 / 组号" />
+        </div>
+        <div class="card-grid" id="group-list" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <dialog id="node-dialog" class="dialog">
+      <form method="dialog" class="dialog-card" id="node-form">
+        <div class="dialog-head">
+          <div>
+            <p class="eyebrow">PUBLIC API</p>
+            <h2 id="node-dialog-title">新建 API</h2>
+          </div>
+          <button class="icon-button" type="button" id="node-close" aria-label="关闭">×</button>
+        </div>
+        <p class="dialog-hint">连接信息只放在 API 节点；超时、重试、预算和顺序都放在组策略里。</p>
+        <div class="form-grid">
+          <label class="field">
+            <span>别名</span>
+            <input type="text" id="node-name" maxlength="80" placeholder="例如 Grok 主号" />
+          </label>
+          <label class="field">
+            <span>API 类型</span>
+            <select id="node-api-type">
+              <option value="chat">聊天</option>
+              <option value="image_generation">文/图生图</option>
+              <option value="image_to_text">图转文</option>
+              <option value="embedding">Embedding</option>
+              <option value="rerank">Rerank</option>
+              <option value="stt">STT</option>
+              <option value="tts">TTS</option>
+              <option value="asr">ASR</option>
+              <option value="multimodal">多模态</option>
+            </select>
+          </label>
+          <label class="field full">
+            <span>API Base</span>
+            <input type="text" id="node-base-url" maxlength="2048" placeholder="https://api.example.com/v1" autocomplete="off" />
+          </label>
+          <label class="field full">
+            <span>API Key</span>
+            <input type="password" id="node-api-key" maxlength="2048" autocomplete="off" placeholder="留空表示不修改" />
+            <small id="node-key-hint">编辑时显示掩码；不修改会沿用原 Key。</small>
+          </label>
+          <label class="field full">
+            <span>模型 ID</span>
+            <input type="text" id="node-model" maxlength="256" placeholder="例如 grok-4.7" autocomplete="off" />
+          </label>
+        </div>
+        <div class="capability-row">
+          <label class="inline-check"><input type="checkbox" id="node-cap-text" checked /><span>文字</span></label>
+          <label class="inline-check"><input type="checkbox" id="node-cap-image" /><span>图像</span></label>
+          <label class="inline-check"><input type="checkbox" id="node-cap-audio" /><span>音频</span></label>
+          <label class="inline-check"><input type="checkbox" id="node-cap-tools" checked /><span>工具调用</span></label>
+        </div>
+        <p class="dialog-hint" id="node-provider-preview">Provider ID：保存后生成</p>
+        <div class="dialog-actions">
+          <button class="button secondary" type="button" id="node-cancel">取消</button>
+          <button class="button" type="submit" id="node-save">保存到公共池</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="group-dialog" class="dialog">
+      <form method="dialog" class="dialog-card wide" id="group-form">
+        <div class="dialog-head">
+          <div>
+            <p class="eyebrow">ROUTE GROUP</p>
+            <h2 id="group-dialog-title">新建路由组</h2>
+          </div>
+          <button class="icon-button" type="button" id="group-close" aria-label="关闭">×</button>
+        </div>
+        <div class="form-grid group-meta-grid">
+          <label class="field">
+            <span>组名</span>
+            <input type="text" id="group-name" maxlength="80" placeholder="例如 群聊主链" />
+            <small id="group-name-hint"></small>
+          </label>
+          <label class="field">
+            <span>组类型</span>
+            <select id="group-type">
+              <option value="standard">标准路由组</option>
+              <option value="time_slot">时段组</option>
+            </select>
+            <small id="group-type-hint">类型创建后不可切换。</small>
+          </label>
+          <label class="field">
+            <span>Provider ID</span>
+            <input type="text" id="group-provider-id" readonly />
+            <small>调用方选择这个 ID 时由 Router 托管。</small>
+          </label>
+          <label class="field">
+            <span>组号</span>
+            <input type="text" id="group-number" readonly />
+          </label>
+        </div>
+
+        <section class="editor-section" id="standard-editor">
+          <div class="editor-head">
+            <h3>组成员与顺序</h3>
+            <div class="inline-actions">
+              <select id="member-select"></select>
+              <button class="button secondary" type="button" id="member-add">从公共池添加</button>
+            </div>
+          </div>
+          <div class="member-table" id="member-list"></div>
+          <p class="panel-hint">order 越小越先调用；同一个组内 order 不能重复。禁用成员只影响当前组。</p>
+
+          <div class="editor-head policy-head">
+            <h3>组级策略</h3>
+          </div>
+          <div class="form-grid policy-grid" id="policy-fields"></div>
+          <label class="inline-check switch-line">
+            <input type="checkbox" id="empty-response-degrade" />
+            <span>空响应也降级到下一个成员</span>
+            <small>默认关闭；关闭时空响应按成功返回，和旧行为一致。</small>
+          </label>
+        </section>
+
+        <section class="editor-section" id="timeslot-editor" hidden>
+          <div class="notice">
+            <strong>执行规则待确认</strong>
+            <span>这里只保存时段配置，不写死命中/无命中、跨天、时区、重叠和星期规则。当前该组 Provider 被调用时会明确报“执行规则尚未确认”，不会自动选路。</span>
+          </div>
+          <div class="editor-head">
+            <h3>时间段</h3>
+            <button class="button secondary" type="button" id="schedule-add">添加时间段</button>
+          </div>
+          <div class="schedule-list" id="schedule-list"></div>
+          <p class="panel-hint">星期、起止时间、绑定 API 都会原样保存；跨天和重叠规则等待补充。时段组没有重试/降级策略。</p>
+        </section>
+
+        <div class="dialog-actions">
+          <button class="button danger" type="button" id="group-delete" hidden>删除组</button>
+          <span class="spacer"></span>
+          <button class="button secondary" type="button" id="group-cancel">取消</button>
+          <button class="button" type="submit" id="group-save">保存并生效</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" hidden></div>
+    <script type="module" src="./app.js?v=1.4.0"></script>
+  </body>
+</html>
