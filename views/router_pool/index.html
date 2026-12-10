@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>公共池与路由组</title>
-    <link rel="stylesheet" href="./style.css?v=1.6.5" />
+    <link rel="stylesheet" href="./style.css?v=1.6.6" />
   </head>
   <body>
     <header class="topbar">
@@ -87,7 +87,7 @@
       </section>
     </main>
 
-    <dialog id="node-dialog" class="dialog">
+    <dialog id="node-dialog" class="dialog" aria-labelledby="node-dialog-title">
       <form method="dialog" class="dialog-card" id="node-form">
         <div class="dialog-head">
           <div>
@@ -148,6 +148,7 @@
         </fieldset>
         <p class="dialog-hint" id="node-provider-preview">Provider ID：保存后生成</p>
         </div>
+        <div class="dialog-toast" role="status"></div>
         <div class="dialog-actions">
           <button class="button secondary" type="button" id="node-cancel">取消</button>
           <button class="button" type="submit" id="node-save">保存到公共池</button>
@@ -295,6 +296,7 @@
           </section>
         </div>
 
+        <div class="dialog-toast" role="status"></div>
         <div class="dialog-actions">
           <button class="button danger" type="button" id="group-delete" hidden>删除组</button>
           <span class="spacer"></span>
@@ -304,12 +306,13 @@
       </form>
     </dialog>
 
-    <dialog id="confirm-dialog" class="dialog">
+    <dialog id="confirm-dialog" class="dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
       <form method="dialog" class="dialog-card confirm-card">
         <div class="dialog-head">
-          <h2>确认删除</h2>
+          <h2 id="confirm-title">确认删除</h2>
         </div>
         <p class="dialog-hint" id="confirm-message">确认删除这个路由组？</p>
+        <div class="dialog-toast" role="status"></div>
         <div class="dialog-actions">
           <span class="spacer"></span>
           <button class="button secondary" type="submit" value="cancel">取消</button>
@@ -318,11 +321,11 @@
       </form>
     </dialog>
 
-    <div class="toast" id="toast" hidden></div>
+    <div class="toast" id="toast" role="status" hidden></div>
     <div class="save-bar" id="save-bar" hidden>
       <span id="save-bar-text">更改已自动保存并生效</span>
       <button class="button secondary small" type="button" id="save-bar-dismiss">知道了</button>
     </div>
-    <script type="module" src="./app.js?v=1.6.5"></script>
+    <script type="module" src="./app.js?v=1.6.6"></script>
   </body>
 </html>

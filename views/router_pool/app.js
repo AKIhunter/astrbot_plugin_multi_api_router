@@ -124,6 +124,10 @@ let viewPreferenceReady = Boolean(localViewPreference);
 let membershipSaving = false;
 
 function showSaveBar(message, isError = false) {
+  if (activeDialog()) {
+    showToast(message, isError);
+    return;
+  }
   const bar = $("#save-bar");
   if (!bar) return;
   $("#save-bar-text").textContent = message;
@@ -142,6 +146,15 @@ const publicSearch = $("#public-search");
 const groupSearch = $("#group-search");
 const nodeDialog = $("#node-dialog");
 const groupDialog = $("#group-dialog");
+const confirmDialog = $("#confirm-dialog");
+const pageToast = $("#toast");
+let activeToast = null;
+let toastTimer;
+
+function activeDialog() {
+  // Only the confirmation can be opened over another dialog.
+  return [confirmDialog, groupDialog, nodeDialog].find((dialog) => dialog.open);
+}
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -152,13 +165,23 @@ function escapeHtml(value) {
     .replaceAll("'", "&#39;");
 }
 
+function clearToast() {
+  clearTimeout(toastTimer);
+  if (!activeToast) return;
+  if (activeToast === pageToast) activeToast.hidden = true;
+  activeToast.textContent = "";
+  activeToast.classList.remove("error");
+  activeToast = null;
+}
+
 function showToast(message, isError = false) {
-  const toast = $("#toast");
-  toast.textContent = message;
-  toast.classList.toggle("error", Boolean(isError));
-  toast.hidden = false;
-  clearTimeout(showToast.timer);
-  showToast.timer = setTimeout(() => { toast.hidden = true; }, 3200);
+  clearToast();
+  // showModal() places the dialog above all page content, including the page toast.
+  activeToast = activeDialog()?.querySelector(".dialog-toast") || pageToast;
+  if (activeToast === pageToast) activeToast.hidden = false;
+  activeToast.classList.toggle("error", Boolean(isError));
+  activeToast.textContent = message;
+  toastTimer = setTimeout(clearToast, 3200);
 }
 
 function capabilityIconsHtml(capabilities) {
@@ -865,14 +888,13 @@ async function saveGroup(event) {
 async function deleteGroup() {
   if (!editingGroup || !editingGroup.deletable) return;
   const message = `确认删除路由组 #${editingGroup.number}「${editingGroup.name}」？`;
-  const dialog = $("#confirm-dialog");
   $("#confirm-message").textContent = message;
-  dialog.returnValue = "";
-  dialog.showModal();
+  confirmDialog.returnValue = "";
+  confirmDialog.showModal();
   const confirmed = await new Promise((resolve) => {
-    dialog.addEventListener(
+    confirmDialog.addEventListener(
       "close",
-      () => resolve(dialog.returnValue === "confirm"),
+      () => resolve(confirmDialog.returnValue === "confirm"),
       { once: true },
     );
   });
@@ -1143,6 +1165,11 @@ $("#node-cancel").addEventListener("click", () => nodeDialog.close());
 $("#group-close").addEventListener("click", () => groupDialog.close());
 $("#group-cancel").addEventListener("click", () => groupDialog.close());
 $("#group-delete").addEventListener("click", deleteGroup);
+for (const dialog of [nodeDialog, groupDialog, confirmDialog]) {
+  dialog.addEventListener("close", () => {
+    if (!dialog.open && dialog.contains(activeToast)) clearToast();
+  });
+}
 $("#save-global-button").addEventListener("click", saveGlobal);
 $("#save-bar-dismiss").addEventListener("click", () => { $("#save-bar").hidden = true; });
 $("#refresh-button").addEventListener("click", load);

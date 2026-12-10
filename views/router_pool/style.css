@@ -387,10 +387,6 @@ dialog.dialog::backdrop { background: rgba(0, 0, 0, 0.66); backdrop-filter: blur
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--line);
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  background: var(--panel);
 }
 .spacer { flex: 1; }
 
@@ -414,7 +410,6 @@ dialog.dialog::backdrop { background: rgba(0, 0, 0, 0.66); backdrop-filter: blur
 #group-dialog .dialog-head { align-items: center; }
 #group-dialog-title { font-size: 22px; line-height: 1.25; }
 #group-dialog .dialog-body { margin-top: 14px; padding-inline: 2px 4px; }
-#group-dialog .dialog-actions { position: static; }
 
 .group-grid {
   display: grid;
@@ -600,19 +595,34 @@ dialog.dialog::backdrop { background: rgba(0, 0, 0, 0.66); backdrop-filter: blur
 .notice span { color: #c9b98e; font-size: 12px; }
 .empty { color: var(--muted); padding: 20px; border: 1px dashed var(--line); border-radius: 12px; }
 
-.toast {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
+.toast, .dialog-toast:not(:empty) {
   padding: 10px 14px;
   border-radius: 10px;
   background: #16351f;
   border: 1px solid #2f6b3c;
   color: #b7f0c2;
-  z-index: 50;
-  max-width: 420px;
+  overflow-wrap: anywhere;
 }
-.toast.error { background: #3a1518; border-color: #6e2428; color: #ffb4b0; }
+.toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 50;
+  max-width: min(420px, calc(100% - 40px));
+}
+.dialog-toast {
+  align-self: flex-end;
+  flex: 0 0 auto;
+  max-width: min(420px, 100%);
+  max-height: 25vh;
+  overflow-y: auto;
+}
+.dialog-toast:not(:empty) { margin-top: 8px; }
+.toast.error, .dialog-toast.error {
+  background: #3a1518;
+  border-color: #6e2428;
+  color: #ffb4b0;
+}
 
 .save-bar {
   position: fixed;
