@@ -11,7 +11,7 @@
 </div>
 
 在一个页面管理多个 OpenAI 兼容 API。想按优先级切换模型、按时段选模型，或让其他插件直接调用某一条 API，都可以用 AstrBot 原生的 Provider 选择器完成。
-LivingEmotion & LivingHello 插件鱼群（QQ 群 991350637），验证：实现AGI  <img width="150" height="150" alt="image" src="https://github.com/user-attachments/assets/17024873-265a-437b-8dca-2721c11b3161" />
+LivingEmotion & LivingHello 插件鱼群（QQ 群 991350637），验证：实现AGI  <img width="150" height="150" alt="image" src="https://github.com/AKIhunter/astrbot_plugin_livingemotion/blob/main/assets/qq-group-991350637.png" />
 
 
 ## 🎯 能做什么
