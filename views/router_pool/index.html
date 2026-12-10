@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>公共池与路由组</title>
-    <link rel="stylesheet" href="./style.css?v=1.6.2" />
+    <link rel="stylesheet" href="./style.css?v=1.6.5" />
   </head>
   <body>
     <header class="topbar">
@@ -97,7 +97,7 @@
           <button class="icon-button" type="button" id="node-close" aria-label="关闭">×</button>
         </div>
         <div class="dialog-body">
-        <p class="dialog-hint">连接信息只放在 API 节点；超时、重试、预算和顺序都放在组策略里。</p>
+        <p class="dialog-hint">直接调用散 API 时，token 上限由调用方决定；通过路由组调用时，使用组级策略。</p>
         <div class="form-grid">
           <label class="field">
             <span>别名</span>
@@ -136,12 +136,16 @@
             <small id="node-model-hint">可手动填写，或从当前 API 的模型列表点选。</small>
           </label>
         </div>
-        <div class="capability-row">
-          <label class="inline-check"><input type="checkbox" id="node-cap-text" checked /><span>文字</span></label>
-          <label class="inline-check"><input type="checkbox" id="node-cap-image" /><span>图像</span></label>
-          <label class="inline-check"><input type="checkbox" id="node-cap-audio" /><span>音频</span></label>
-          <label class="inline-check"><input type="checkbox" id="node-cap-tools" checked /><span>工具调用</span></label>
-        </div>
+        <fieldset class="option-fieldset capability-fieldset">
+          <legend>API 能力</legend>
+          <div class="option-row">
+            <label class="inline-check"><input type="checkbox" id="node-cap-text" checked /><span>文字</span></label>
+            <label class="inline-check"><input type="checkbox" id="node-cap-image" /><span>图像</span></label>
+            <label class="inline-check"><input type="checkbox" id="node-cap-audio" /><span>音频</span></label>
+            <label class="inline-check"><input type="checkbox" id="node-cap-tools" checked /><span>工具调用</span></label>
+          </div>
+          <small id="node-capability-error" class="capability-error" role="status" hidden>聊天类 API 至少需要勾选文字、图像或音频之一。</small>
+        </fieldset>
         <p class="dialog-hint" id="node-provider-preview">Provider ID：保存后生成</p>
         </div>
         <div class="dialog-actions">
@@ -151,100 +155,144 @@
       </form>
     </dialog>
 
-    <dialog id="group-dialog" class="dialog dialog-wide">
+    <dialog id="group-dialog" class="dialog dialog-wide" aria-labelledby="group-dialog-title">
       <form method="dialog" class="dialog-card wide" id="group-form">
         <div class="dialog-head">
-          <div>
-            <p class="eyebrow">ROUTE GROUP</p>
-            <h2 id="group-dialog-title">新建路由组</h2>
-          </div>
+          <h2 id="group-dialog-title">新建路由组</h2>
           <button class="icon-button" type="button" id="group-close" aria-label="关闭">×</button>
         </div>
         <div class="dialog-body">
-        <div class="form-grid group-meta-grid">
-          <label class="field">
-            <span>组名</span>
-            <input type="text" id="group-name" maxlength="80" placeholder="例如 群聊主链" />
-            <small id="group-name-hint"></small>
-          </label>
-          <label class="field">
-            <span>组类型</span>
-            <select id="group-type">
-              <option value="standard">标准路由组</option>
-              <option value="time_slot">时段组</option>
-            </select>
-            <small id="group-type-hint">类型创建后不可切换。</small>
-          </label>
-          <label class="field">
-            <span>组号</span>
-            <input type="text" id="group-number" readonly />
-          </label>
-          <label class="field full">
-            <span>Provider ID</span>
-            <input type="text" id="group-provider-id" readonly />
-            <small>调用方选择这个 ID 时由 Router 托管。</small>
-          </label>
-        </div>
-
-        <section class="editor-section" id="standard-editor">
-          <div class="editor-head">
-            <h3>组成员与顺序</h3>
-            <div class="inline-actions">
-              <select id="member-select"></select>
-              <button class="button secondary" type="button" id="member-add">从公共池添加</button>
+          <section class="editor-section" aria-labelledby="group-meta-heading">
+            <div class="editor-head">
+              <h3 id="group-meta-heading">基本配置</h3>
             </div>
-          </div>
-          <div class="member-table" id="member-list"></div>
-          <p class="panel-hint">列表从上到下就是尝试顺序；用上移/下移调整，保存时自动写入顺序。同一个组内不重复。</p>
-
-          <div class="editor-head policy-head">
-            <h3>组级策略</h3>
-          </div>
-          <div class="form-grid policy-grid" id="policy-fields"></div>
-          <label class="inline-check switch-line">
-            <input type="checkbox" id="empty-response-degrade" />
-            <span>空响应也降级到下一个成员</span>
-            <small>默认关闭；关闭时空响应按成功返回，和旧行为一致。</small>
-          </label>
-        </section>
-
-        <section class="editor-section" id="timeslot-editor" hidden>
-          <div class="notice">
-            <strong>时段执行规则</strong>
-            <span>命中时段只调该时段 API 一次，失败转默认 API；未命中任何时段直接调默认 API。默认 API 使用组级重试次数和间隔；两者共用组总预算。支持跨天时段（如 22:00–08:00）和 24:00 结束；区间左闭右开，相邻边界不算重叠，跨午夜重叠禁止保存。工作日/周末后续支持。</span>
-          </div>
-          <div class="form-grid timeslot-meta-grid">
-            <label class="field">
-              <span>默认 API（必填）</span>
-              <select id="slot-default-api"></select>
-              <small>未命中时段或时段 API 失败时使用。</small>
-            </label>
-            <label class="field">
-              <span>时区</span>
-              <select id="slot-timezone-mode">
-                <option value="local">服务器本地</option>
-                <option value="offset">指定 UTC 偏移</option>
-              </select>
-              <small id="slot-timezone-hint"></small>
-            </label>
-            <label class="field" id="slot-offset-field" hidden>
-              <span>UTC 偏移</span>
-              <select id="slot-timezone-offset"></select>
-            </label>
-            <div class="timezone-now">
-              <span>当前时间</span>
-              <strong id="slot-now-label">-</strong>
-              <small id="slot-timezone-label">-</small>
+            <div class="group-grid">
+              <div class="field">
+                <div class="field-heading">
+                  <label for="group-name">组名</label>
+                  <button class="help-button" type="button" id="group-name-help" aria-label="组名说明" popovertarget="group-name-hint" hidden>?</button>
+                  <span class="group-help" id="group-name-hint" popover>“默认路由”组禁止改名。</span>
+                </div>
+                <input type="text" id="group-name" maxlength="80" placeholder="例如 群聊主链" />
+              </div>
+              <div class="field">
+                <div class="field-heading">
+                  <label for="group-type">组类型</label>
+                  <button class="help-button" type="button" aria-label="组类型说明" popovertarget="group-type-hint">?</button>
+                  <span class="group-help" id="group-type-hint" popover></span>
+                </div>
+                <select id="group-type" aria-describedby="group-type-hint">
+                  <option value="standard">标准路由组</option>
+                  <option value="time_slot">时段组</option>
+                </select>
+              </div>
+              <label class="field">
+                <span class="field-heading">组号</span>
+                <input type="text" id="group-number" readonly />
+              </label>
+              <div class="field">
+                <div class="field-heading">
+                  <label for="group-provider-id">Provider ID</label>
+                  <button class="help-button" type="button" aria-label="Provider ID 说明" popovertarget="group-provider-hint">?</button>
+                  <span class="group-help" id="group-provider-hint" popover>保存后生成形如 multi_api_router:group_N 的 ID。调用方选择该 ID 时，由 Router 托管。</span>
+                </div>
+                <input type="text" id="group-provider-id" aria-describedby="group-provider-hint" readonly />
+              </div>
             </div>
-          </div>
-          <div class="notice danger-notice" id="schedule-warning" hidden></div>
-          <div class="editor-head">
-            <h3>时间段</h3>
-            <button class="button secondary" type="button" id="schedule-add">添加时间段</button>
-          </div>
-          <div class="schedule-list" id="schedule-list"></div>
-          <p class="panel-hint">星期勾选是扩展位：工作日/周末后续支持；勾选后保存会提示“暂不支持执行”，不会静默按错误语义运行。开始时间 00:00–23:59，结束时间 00:00–24:00。</p>
-        </section>
+          </section>
+
+          <section class="editor-section" id="standard-editor" aria-labelledby="group-members-heading">
+            <div class="editor-head">
+              <div class="field-heading">
+                <h3 id="group-members-heading">组成员与顺序</h3>
+                <button class="help-button" type="button" aria-label="组成员与顺序说明" popovertarget="group-members-hint">?</button>
+                <span class="group-help" id="group-members-hint" popover>列表从上到下就是尝试顺序。用上移或下移调整，保存时自动写入顺序。同一个组内不重复添加 API。</span>
+              </div>
+              <div class="member-picker">
+                <button class="button secondary member-select" id="member-select" type="button" popovertarget="member-options">
+                  <span id="member-selection">从公共池选择 API…</span>
+                </button>
+                <div class="member-options" id="member-options" role="group" aria-label="可选 API" popover></div>
+                <button class="button secondary" type="button" id="member-add" disabled>添加 API</button>
+              </div>
+            </div>
+            <div class="member-table" id="member-list"></div>
+          </section>
+
+          <section class="editor-section" id="timeslot-editor" aria-labelledby="group-schedule-heading" hidden>
+            <div class="editor-head">
+              <div class="field-heading">
+                <h3 id="group-schedule-heading">时间段</h3>
+                <button class="help-button" type="button" aria-label="时段执行规则" popovertarget="group-schedule-hint">?</button>
+                <span class="group-help" id="group-schedule-hint" popover>命中时段只尝试对应 API 一次，失败转默认 API。两者共用组总预算。支持跨天和 24:00 结束（开始时间为 00:00–23:59）。区间含开始、不含结束，相邻不算重叠。</span>
+              </div>
+              <button class="button secondary" type="button" id="schedule-add">添加时段</button>
+            </div>
+            <div class="group-grid">
+              <div class="field">
+                <div class="field-heading">
+                  <label for="slot-default-api">默认 API（必填）</label>
+                  <button class="help-button" type="button" aria-label="默认 API 说明" popovertarget="slot-default-hint">?</button>
+                  <span class="group-help" id="slot-default-hint" popover>未命中时段或时段 API 失败时使用。默认 API 使用组级重试次数和间隔。</span>
+                </div>
+                <select id="slot-default-api" aria-describedby="slot-default-hint"></select>
+              </div>
+              <div class="field">
+                <div class="field-heading">
+                  <label for="slot-timezone-mode">时区</label>
+                  <button class="help-button" type="button" aria-label="时区说明" popovertarget="slot-timezone-hint">?</button>
+                  <span class="group-help" id="slot-timezone-hint" popover></span>
+                </div>
+                <select id="slot-timezone-mode" aria-describedby="slot-timezone-hint">
+                  <option value="local">服务器本地</option>
+                  <option value="offset">指定 UTC 偏移</option>
+                </select>
+              </div>
+              <label class="field" id="slot-offset-field" hidden>
+                <span class="field-heading">UTC 偏移</span>
+                <select id="slot-timezone-offset"></select>
+              </label>
+              <div class="field">
+                <span class="field-heading">当前时间</span>
+                <div class="timezone-now">
+                  <strong id="slot-now-label">-</strong>
+                  <span id="slot-timezone-label">-</span>
+                </div>
+              </div>
+            </div>
+            <fieldset class="option-fieldset">
+              <legend class="field-heading">
+                <span>生效星期</span>
+                <button class="help-button" type="button" aria-label="生效星期说明" popovertarget="slot-weekdays-hint">?</button>
+              </legend>
+              <span class="group-help" id="slot-weekdays-hint" popover>适用于本组所有时段，按组所选时区的当天判断，包括跨午夜的时段。未勾选的日期直接使用默认 API。</span>
+              <div class="option-row" id="slot-weekday-options"></div>
+            </fieldset>
+            <div class="notice danger-notice" id="schedule-warning" role="status" hidden></div>
+            <div class="schedule-list" id="schedule-list"></div>
+          </section>
+
+          <section class="editor-section" aria-labelledby="group-policy-heading">
+            <div class="editor-head">
+              <h3 id="group-policy-heading">组级策略</h3>
+            </div>
+            <div class="group-grid" id="policy-fields"></div>
+            <div class="policy-options">
+              <div class="field-heading" id="group-error-policy">
+                <span>错误重试 / 降级条件</span>
+                <button class="help-button" type="button" aria-label="错误重试与降级条件说明" popovertarget="group-error-policy-hint">?</button>
+                <span class="group-help" id="group-error-policy-hint" popover>默认全部错误分类生效：超时、连接、5xx、429、认证、额度、404、参数、4xx、配置、未知。无需逐项勾选。</span>
+              </div>
+              <div class="field-heading">
+                <label class="inline-check" for="empty-response-degrade">
+                  <input type="checkbox" id="empty-response-degrade" aria-describedby="group-empty-response-hint" />
+                  <span id="empty-response-label">空响应也降级到下一个成员</span>
+                </label>
+                <button class="help-button" type="button" aria-label="空响应降级说明" popovertarget="group-empty-response-hint">?</button>
+                <span class="group-help" id="group-empty-response-hint" popover>默认关闭。关闭时，空响应按成功返回。</span>
+              </div>
+            </div>
+          </section>
         </div>
 
         <div class="dialog-actions">
@@ -275,6 +323,6 @@
       <span id="save-bar-text">更改已自动保存并生效</span>
       <button class="button secondary small" type="button" id="save-bar-dismiss">知道了</button>
     </div>
-    <script type="module" src="./app.js?v=1.6.2"></script>
+    <script type="module" src="./app.js?v=1.6.5"></script>
   </body>
 </html>

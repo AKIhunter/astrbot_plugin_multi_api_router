@@ -11,8 +11,15 @@ const API_TYPE_LABELS = {
   asr: "ASR",
   multimodal: "多模态",
 };
-const CAPABILITY_LABELS = { text: "文字", image: "图像", audio: "音频", tool_use: "工具" };
+const CAPABILITY_LABELS = { text: "文字", image: "图像", audio: "音频", tool_use: "工具调用" };
 const CAPABILITY_KEYS = ["text", "image", "audio", "tool_use"];
+const CHAT_COMPATIBLE_TYPES = new Set(["chat", "image_to_text", "multimodal"]);
+const CAPABILITY_ICONS = {
+  text: '<path d="M4 6h16M4 10h16M4 14h12M4 18h10"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 5"/>',
+  audio: '<path d="M3 10v4m4-7v10m5-14v18m5-14v10m4-7v4"/>',
+  tool_use: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.1-3.1a5.5 5.5 0 0 1-7.3 7.3L6 21a2 2 0 0 1-3-3l7.5-7.5a5.5 5.5 0 0 1 7.3-7.3z"/>',
+};
 const API_TYPE_CAPABILITIES = {
   chat: { text: true, image: false, audio: false, tool_use: true },
   image_generation: { text: true, image: false, audio: false, tool_use: false },
@@ -44,8 +51,8 @@ const NEW_GROUP_POLICY = {
   retry_interval_seconds: 1,
   max_nodes: 3,
   max_attempts: 4,
-  max_input_tokens: 65536,
-  max_output_tokens: 4096,
+  max_input_tokens: 300000,
+  max_output_tokens: 100000,
   retry_on: ERROR_TOKENS.map(([token]) => token),
   degrade_on: ERROR_TOKENS.map(([token]) => token),
   empty_response_degrade: false,
@@ -100,6 +107,7 @@ let state = { nodes: [], groups: [], stats: {}, hard_cap: {}, migration: {} };
 let editingNode = null;
 let editingGroup = null;
 let memberDraft = [];
+let memberSelection = "";
 let scheduleDraft = [];
 let scheduleSeq = 1;
 function readLocalViewPreference() {
@@ -153,11 +161,15 @@ function showToast(message, isError = false) {
   showToast.timer = setTimeout(() => { toast.hidden = true; }, 3200);
 }
 
-function capabilityLabel(flags) {
-  return CAPABILITY_KEYS
-    .filter((key) => key !== "tool_use" && (flags || []).includes(key))
-    .map((key) => CAPABILITY_LABELS[key])
-    .join("·");
+function capabilityIconsHtml(capabilities) {
+  const icons = CAPABILITY_KEYS.map((key) => {
+    const enabled = (capabilities || []).includes(key);
+    const label = `${CAPABILITY_LABELS[key]}：${enabled ? "已启用" : "未启用"}`;
+    return `<span class="capability-icon${enabled ? " is-enabled" : ""}" role="img" aria-label="${label}" title="${label}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CAPABILITY_ICONS[key]}</svg>
+    </span>`;
+  }).join("");
+  return `<span class="capability-icons" role="group" aria-label="API 能力">${icons}</span>`;
 }
 
 function providerId(node) {
@@ -265,10 +277,13 @@ function nodeActionsHtml(node) {
   `;
 }
 
-function nodeCardHtml(node) {
-  const groups = (node.groups || []).map((group) => (
+function nodeGroupChipsHtml(node) {
+  return (node.groups || []).map((group) => (
     `<span class="chip">#${escapeHtml(group.number)} ${escapeHtml(group.name)}</span>`
   )).join("") || '<span class="chip muted">未进组</span>';
+}
+
+function nodeCardHtml(node) {
   return `
     <article class="card" data-node-id="${escapeHtml(node.id)}">
       <div class="card-head">
@@ -278,22 +293,21 @@ function nodeCardHtml(node) {
         </div>
         <span class="badge">${escapeHtml(node.api_type_label || API_TYPE_LABELS[node.api_type] || node.api_type)}</span>
       </div>
-      <p class="card-base-url">${escapeHtml(node.base_url || "未填写 API Base")}</p>
-      <div class="badge-row">
-        ${healthBadgeHtml(node)}
+      <div class="api-card-connection">
+        <p class="card-base-url">${escapeHtml(node.base_url || "未填写 API Base")}</p>
         <span class="chip">${node.api_key_present ? "Key 已保存" : "未保存 Key"}</span>
-        <span class="chip">${escapeHtml(node.capability_label || capabilityLabel(node.capabilities))}</span>
-        ${groups}
       </div>
+      <div class="api-card-meta">
+        <div class="api-card-status">${healthBadgeHtml(node)}</div>
+        ${capabilityIconsHtml(node.capabilities)}
+      </div>
+      <div class="badge-row node-groups" role="group" aria-label="已加入的路由组">${nodeGroupChipsHtml(node)}</div>
       <div class="card-actions">${nodeActionsHtml(node)}</div>
     </article>
   `;
 }
 
 function nodeRowHtml(node) {
-  const groups = (node.groups || []).map((group) => (
-    `<span class="chip">#${escapeHtml(group.number)} ${escapeHtml(group.name)}</span>`
-  )).join("") || '<span class="chip muted">未进组</span>';
   return `
     <div class="api-row" data-node-id="${escapeHtml(node.id)}">
       <div class="api-row-main">
@@ -302,9 +316,10 @@ function nodeRowHtml(node) {
         <small class="api-row-base">${escapeHtml(node.base_url || "未填写 API Base")}</small>
       </div>
       <div class="api-row-meta">
+        ${capabilityIconsHtml(node.capabilities)}
         <span class="badge">${escapeHtml(node.api_type_label || API_TYPE_LABELS[node.api_type] || node.api_type)}</span>
         ${healthBadgeHtml(node)}
-        <div class="badge-row">${groups}</div>
+        <div class="badge-row node-groups" role="group" aria-label="已加入的路由组">${nodeGroupChipsHtml(node)}</div>
       </div>
       <div class="api-row-actions">${nodeActionsHtml(node)}</div>
     </div>
@@ -383,22 +398,34 @@ function renderGroupList() {
 }
 
 function renderMemberOptions() {
-  const select = $("#member-select");
-  if (!select) return;
   const existing = new Set(memberDraft.map((item) => item.api_id));
-  select.innerHTML = '<option value="">从公共池选择 API…</option>' + state.nodes
-    .filter((node) => !existing.has(node.id))
-    .map((node) => `<option value="${escapeHtml(node.id)}">${escapeHtml(node.name || node.id)} · ${escapeHtml(node.model || "")}</option>`)
-    .join("");
+  const available = state.nodes.filter((node) => !existing.has(node.id));
+  const selected = available.find((node) => node.id === memberSelection);
+  memberSelection = selected?.id || "";
+  $("#member-selection").textContent = selected
+    ? (selected.name || selected.id)
+    : available.length ? "从公共池选择 API…" : "没有可添加的 API";
+  $("#member-select").disabled = available.length === 0;
+  $("#member-add").disabled = !selected;
+  $("#member-options").innerHTML = available.map((node) => `
+    <button type="button" class="member-option" data-member-id="${escapeHtml(node.id)}" aria-pressed="${node === selected}">
+      <span class="member-option-identity">
+        <strong>${escapeHtml(node.name || node.id)}</strong>
+        ${node.model ? `<small>${escapeHtml(node.model)}</small>` : ""}
+      </span>
+      ${capabilityIconsHtml(node.capabilities)}
+    </button>
+  `).join("");
 }
 
 function renderMemberRows() {
   const list = $("#member-list");
   if (!list) return;
   if (!memberDraft.length) {
-    list.innerHTML = '<p class="empty">还没有成员。先从公共池添加，列表从上到下就是尝试顺序。</p>';
+    list.innerHTML = '<p class="empty">还没有成员，请从公共池添加 API。</p>';
     return;
   }
+  const nodes = new Map(state.nodes.map((node) => [node.id, node]));
   list.innerHTML = memberDraft.map((member, index) => `
     <div class="member-row" data-index="${index}">
       <span class="member-position">#${index + 1}</span>
@@ -406,6 +433,7 @@ function renderMemberRows() {
         <strong>${escapeHtml(member.name || member.api_id)}</strong>
         <code>${escapeHtml(member.api_id)}</code>
       </div>
+      ${capabilityIconsHtml(nodes.get(member.api_id)?.capabilities)}
       <label class="inline-check">
         <input type="checkbox" class="member-enabled" ${member.enabled ? "checked" : ""} />
         <span>启用</span>
@@ -443,20 +471,25 @@ function renderPolicyFields() {
         ["max_input_tokens", "输入上限（tokens）", 1000, 2000000, "按 AstrBot 粗粒度估算，含图片 token。"],
         ["max_output_tokens", "输出上限（tokens）", 1, 131072, "作为请求的 max_tokens 上限。"],
       ];
-  const numberHtml = numberFields.map(([key, label, min, max, hint]) => `
-    <label class="field">
-      <span>${label}</span>
-      <input type="number" class="policy-number" data-key="${key}" min="${min}" max="${max}" step="${key === "retry_interval_seconds" ? "0.1" : "1"}" value="${escapeHtml(policy[key] ?? NEW_GROUP_POLICY[key])}" />
-      ${hint ? `<small>${hint}</small>` : ""}
-    </label>
-  `).join("");
-  const tokenNotice = isTimeSlot
-    ? ""
-    : `<div class="token-group">
-        <span>错误重试 / 降级条件</span>
-        <p class="panel-hint">默认全部错误分类生效：超时、连接、5xx、429、认证、额度、404、参数、4xx、配置、未知。无需逐项勾选。</p>
-      </div>`;
-  container.innerHTML = numberHtml + tokenNotice;
+  container.innerHTML = numberFields.map(([key, label, min, max, hint]) => {
+    const id = `policy-${key}`;
+    return `
+      <div class="field">
+        <div class="field-heading">
+          <label for="${id}">${label}</label>
+          ${hint ? `
+            <button class="help-button" type="button" aria-label="${label}说明" popovertarget="${id}-hint">?</button>
+            <span class="group-help" id="${id}-hint" popover>${hint}</span>
+          ` : ""}
+        </div>
+        <input id="${id}" type="number" class="policy-number" data-key="${key}"
+          min="${min}" max="${max}" step="${key === "retry_interval_seconds" ? "0.1" : "1"}"
+          value="${escapeHtml(policy[key] ?? NEW_GROUP_POLICY[key])}" ${hint ? `aria-describedby="${id}-hint"` : ""} />
+      </div>
+    `;
+  }).join("");
+  $("#group-error-policy").hidden = isTimeSlot;
+  $("#empty-response-label").textContent = isTimeSlot ? "空响应按失败处理" : "空响应也降级到下一个成员";
   $("#empty-response-degrade").checked = Boolean(policy.empty_response_degrade);
 }
 
@@ -484,14 +517,6 @@ function renderScheduleRows() {
           ${state.nodes.map((node) => `<option value="${escapeHtml(node.id)}" ${node.id === item.api_id ? "selected" : ""}>${escapeHtml(node.name || node.id)}</option>`).join("")}
         </select>
       </label>
-      <div class="day-row">
-        ${WEEKDAY_LABELS.map(([value, label]) => `
-          <label class="inline-check token">
-            <input type="checkbox" class="schedule-day" value="${value}" ${(item.days || []).includes(value) ? "checked" : ""} />
-            <span>${label}</span>
-          </label>
-        `).join("")}
-      </div>
       <label class="inline-check">
         <input type="checkbox" class="schedule-enabled" ${item.enabled ? "checked" : ""} />
         <span>启用</span>
@@ -557,7 +582,6 @@ function validateScheduleUi() {
     return true;
   }
   const errors = [];
-  const notes = [];
   const defaultApi = $("#slot-default-api").value;
   if (!defaultApi) {
     errors.push("请选择默认 API；未命中时段或时段 API 失败时需要使用。");
@@ -576,9 +600,6 @@ function validateScheduleUi() {
       return;
     }
     ranges.push({ start, end, index });
-    if ((item.days || []).length) {
-      notes.push(`第 ${index + 1} 个时间段设置了星期；工作日/周末后续支持，保存后执行会明确拒绝。`);
-    }
   });
   for (let left = 0; left < ranges.length; left += 1) {
     for (let right = left + 1; right < ranges.length; right += 1) {
@@ -594,12 +615,9 @@ function validateScheduleUi() {
       }
     }
   }
-  if (errors.length || notes.length) {
+  if (errors.length) {
     warning.hidden = false;
-    warning.classList.toggle("danger-notice", errors.length > 0);
-    warning.innerHTML = errors.length
-      ? `<strong>无法保存</strong><span>${errors.map(escapeHtml).join(" ")}</span>`
-      : `<strong>扩展配置提示</strong><span>${notes.map(escapeHtml).join(" ")}</span>`;
+    warning.innerHTML = `<strong>无法保存</strong><span>${errors.map(escapeHtml).join(" ")}</span>`;
   } else {
     warning.hidden = true;
     warning.innerHTML = "";
@@ -630,6 +648,7 @@ function resetNodeForm(node = null) {
   $("#node-cap-image").checked = capabilities.has("image");
   $("#node-cap-audio").checked = capabilities.has("audio");
   $("#node-cap-tools").checked = capabilities.has("tool_use");
+  $("#node-capability-error").hidden = true;
   $("#node-key-hint").textContent = node
     ? "当前显示掩码；不修改会沿用原 Key。清空输入框会删除 Key。"
     : "新增 API 默认只进公共池，不自动加入任何组。";
@@ -637,41 +656,46 @@ function resetNodeForm(node = null) {
     ? `Provider ID：${providerId(node)}`
     : "Provider ID：保存后生成 multi_api_router:api_upstream_N";
   resetModelPicker();
-  applyCapabilitiesForType();
 }
 
 function applyCapabilitiesForType() {
   const apiType = $("#node-api-type").value;
   const flags = API_TYPE_CAPABILITIES[apiType] || API_TYPE_CAPABILITIES.chat;
-  const editable = apiType === "multimodal";
   for (const [key, inputId] of [["text", "#node-cap-text"], ["image", "#node-cap-image"], ["audio", "#node-cap-audio"], ["tool_use", "#node-cap-tools"]]) {
-    const input = $(inputId);
-    input.disabled = !editable;
-    if (!editable) input.checked = Boolean(flags[key]);
+    $(inputId).checked = Boolean(flags[key]);
   }
+  $("#node-capability-error").hidden = true;
 }
 
 function resetGroupForm(group = null) {
   editingGroup = group;
+  memberSelection = "";
   memberDraft = group
     ? (group.members || [])
         .map((item) => ({ ...item }))
         .sort((left, right) => Number(left.order || 0) - Number(right.order || 0))
     : [];
-  scheduleDraft = group ? (group.schedule || []).map((item) => ({ ...item, days: [...(item.days || [])] })) : [];
+  scheduleDraft = group ? (group.schedule || []).map((item) => ({ ...item })) : [];
+  const weekdays = new Set(group?.active_weekdays ?? WEEKDAY_LABELS.map(([value]) => value));
+  $("#slot-weekday-options").innerHTML = WEEKDAY_LABELS.map(([value, label]) => `
+    <label class="inline-check">
+      <input type="checkbox" value="${value}" ${weekdays.has(value) ? "checked" : ""} />
+      <span>周${label}</span>
+    </label>
+  `).join("");
   scheduleSeq = scheduleDraft.length + 1;
   const isDefault = Boolean(group && group.default);
   $("#group-dialog-title").textContent = group ? `编辑组 #${group.number}` : "新建路由组";
   $("#group-name").value = group ? group.name || "" : "";
   $("#group-name").disabled = isDefault;
-  $("#group-name-hint").textContent = isDefault ? "“默认路由”组禁止改名。" : "";
+  $("#group-name-help").hidden = !isDefault;
   $("#group-type").value = group ? group.type || "standard" : "standard";
   $("#group-type").disabled = Boolean(group);
   $("#group-type-hint").textContent = group
     ? "类型创建后不可切换。"
-    : "标准组按顺序路由；时段组按当前时间段选 API，失败转默认 API。";
+    : "标准组按成员顺序路由；时段组按当前时段选 API，失败转默认 API。类型创建后不可切换。";
   $("#group-number").value = group ? `#${group.number}` : "自动分配";
-  $("#group-provider-id").value = group ? group.provider_id : "保存后生成 multi_api_router:group_N";
+  $("#group-provider-id").value = group ? group.provider_id : "保存后生成";
   $("#group-delete").hidden = !group || !group.deletable;
   $("#slot-timezone-mode").value = group ? group.timezone_mode || "local" : "local";
   $("#slot-default-api").value = group ? group.default_api_id || "" : "";
@@ -769,6 +793,13 @@ async function saveNode(event) {
     supports_audio: $("#node-cap-audio").checked,
     supports_tools: $("#node-cap-tools").checked,
   };
+  if (CHAT_COMPATIBLE_TYPES.has(apiType) && !(
+    payload.supports_text || payload.supports_image || payload.supports_audio
+  )) {
+    $("#node-capability-error").hidden = false;
+    $("#node-cap-text").focus();
+    return;
+  }
   if (editingNode) payload.id = editingNode.id;
   try {
     await bridge.apiPost("pool/node/save", payload);
@@ -795,12 +826,13 @@ async function saveGroup(event) {
       payload.default_api_id = $("#slot-default-api").value;
       payload.timezone_mode = $("#slot-timezone-mode").value;
       payload.timezone_offset_minutes = Number($("#slot-timezone-offset").value || 0);
+      payload.active_weekdays = [...document.querySelectorAll("#slot-weekday-options input:checked")]
+        .map((input) => Number(input.value));
       payload.schedule = scheduleDraft.map((item, index) => ({
         id: item.id || `slot_${index + 1}`,
         api_id: item.api_id,
         start: item.start,
         end: item.end,
-        days: item.days,
         enabled: item.enabled,
       }));
       payload.policy = collectPolicy();
@@ -817,7 +849,7 @@ async function saveGroup(event) {
     await load();
     showToast(
       type === "time_slot"
-        ? "时段组已保存并生效；跨天/星期配置待确认"
+        ? "时段组已保存并生效"
         : "路由组已保存并生效"
     );
     showSaveBar(
@@ -1024,12 +1056,6 @@ $("#schedule-list").addEventListener("change", (event) => {
   const index = Number(row.dataset.index);
   if (event.target.classList.contains("schedule-api-select")) scheduleDraft[index].api_id = event.target.value;
   if (event.target.classList.contains("schedule-enabled")) scheduleDraft[index].enabled = event.target.checked;
-  if (event.target.classList.contains("schedule-day")) {
-    const days = new Set(scheduleDraft[index].days || []);
-    const value = Number(event.target.value);
-    if (event.target.checked) days.add(value); else days.delete(value);
-    scheduleDraft[index].days = Array.from(days).sort();
-  }
   validateScheduleUi();
 });
 $("#schedule-list").addEventListener("click", (event) => {
@@ -1039,13 +1065,20 @@ $("#schedule-list").addEventListener("click", (event) => {
   renderScheduleRows();
 });
 
+$("#member-options").addEventListener("click", (event) => {
+  const option = event.target.closest("[data-member-id]");
+  if (!option) return;
+  memberSelection = option.dataset.memberId;
+  $("#member-options").hidePopover();
+  renderMemberOptions();
+  $("#member-select").focus();
+});
 $("#member-add").addEventListener("click", () => {
-  const apiId = $("#member-select").value;
-  if (!apiId) return;
-  const node = state.nodes.find((item) => item.id === apiId);
+  const node = state.nodes.find((item) => item.id === memberSelection);
+  if (!node || memberDraft.some((member) => member.api_id === node.id)) return;
   memberDraft.push({
-    api_id: apiId,
-    name: node ? node.name || apiId : apiId,
+    api_id: node.id,
+    name: node.name || node.id,
     order: Math.max(0, ...memberDraft.map((item) => Number(item.order) || 0)) + 10,
     enabled: true,
   });
@@ -1060,7 +1093,6 @@ $("#schedule-add").addEventListener("click", () => {
     api_id: node ? node.id : "",
     start: "08:00",
     end: "20:00",
-    days: [],
     enabled: true,
   });
   renderScheduleRows();
@@ -1077,6 +1109,7 @@ $("#slot-timezone-offset").addEventListener("change", () => {
   validateScheduleUi();
 });
 $("#node-api-type").addEventListener("change", applyCapabilitiesForType);
+$(".capability-fieldset").addEventListener("change", () => { $("#node-capability-error").hidden = true; });
 $("#node-fetch-models").addEventListener("click", fetchModels);
 $("#node-model-options").addEventListener("change", (event) => {
   if (event.target.value) {

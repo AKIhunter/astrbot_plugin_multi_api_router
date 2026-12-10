@@ -5,6 +5,7 @@ import types
 import unittest
 from copy import deepcopy
 from datetime import datetime, timezone
+from unittest.mock import AsyncMock, patch
 
 import main as router_module
 import router_pool
@@ -393,17 +394,42 @@ class GroupProviderTests(unittest.IsolatedAsyncioTestCase):
             await provider.text_chat(prompt="hello")
         self.assertEqual(calls, ["api_upstream_1"])
 
-    async def test_time_slot_weekday_is_explicitly_unsupported(self):
-        weekday = self.build_provider(self.time_slot_model(schedule=[{
+    async def test_group_weekdays_apply_to_current_day_even_for_overnight_slots(self):
+        model = self.time_slot_model(schedule=[{
             "id": "slot_1", "api_id": "api_upstream_1",
-            "start": "08:00", "end": "20:00", "days": [1], "enabled": True,
-        }]))
-        weekday._time_slot_now = lambda: datetime(
-            2026, 12, 9, 9, 0, tzinfo=timezone.utc
-        )
-        with self.assertRaises(router_module.TimeSlotGroupPending) as ctx:
-            await weekday.text_chat(prompt="hello")
-        self.assertIn("工作日/周末规则待确认", str(ctx.exception))
+            "start": "22:00", "end": "08:00", "days": [1], "enabled": True,
+        }])
+        model["groups"][0]["active_weekdays"] = [3]  # Wednesday
+        provider = self.build_provider(model)
+        calls = []
+
+        async def fake_call(upstream, **kwargs):
+            calls.append(upstream.api_id)
+            return reply()
+
+        provider._call_once = fake_call
+        for day, hour in ((9, 1), (9, 23), (10, 1)):
+            now = datetime(2026, 12, day, hour, tzinfo=timezone.utc)
+            provider._time_slot_now = lambda: now
+            await provider.text_chat(prompt="hello")
+        self.assertEqual(calls, ["api_upstream_1", "api_upstream_1", "api_upstream_2"])
+
+    async def test_group_enforces_configured_input_and_output_budgets(self):
+        model = make_model(group_members(1), group_policy=policy(
+            max_input_tokens=1000, max_output_tokens=4321,
+        ))
+        model["nodes"][0]["extra_body"] = {"max_completion_tokens": 8888}
+        provider = self.build_provider(model)
+        client = provider.upstreams[0].client
+        client._query = AsyncMock(return_value=reply())
+        with self.assertRaisesRegex(ValueError, "超过路由组预算"):
+            await provider.text_chat(prompt="x" * 4000)
+        client._query.assert_not_awaited()
+        await provider.text_chat(prompt="hello", max_tokens=99999)
+        payload = client._query.await_args.args[0]
+        self.assertEqual(payload["max_completion_tokens"], 4321)
+        self.assertNotIn("max_tokens", payload)
+        self.assertNotIn("max_completion_tokens", client.provider_config["custom_extra_body"])
 
     async def test_time_slot_cross_day_hit_and_end_boundary(self):
         provider = self.build_provider(self.time_slot_model(schedule=[{
@@ -566,8 +592,9 @@ class PoolRegistrationTests(unittest.IsolatedAsyncioTestCase):
             manager.inst_map["multi_api_router:upstream_1"].router_mode, "legacy"
         )
         time_slot = manager.inst_map["multi_api_router:group_2"]
-        with self.assertRaises(router_module.TimeSlotGroupPending):
-            await time_slot.text_chat(prompt="hello")
+        self.assertIsNotNone(time_slot._active_time_slot(datetime(
+            2026, 12, 9, 21, 0, tzinfo=timezone.utc
+        )))
         # 默认组策略复制旧全局值。
         self.assertEqual(plugin.router.per_try_timeout_seconds, 45)
         self.assertEqual(plugin.router.total_budget_seconds, 100)
@@ -575,8 +602,10 @@ class PoolRegistrationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class StandaloneProviderTests(unittest.IsolatedAsyncioTestCase):
-    def build_provider(self, *, enabled=False, seconds=600):
+    def build_provider(self, *, enabled=False, seconds=600, extra_body=None):
         model = make_model([])
+        if extra_body is not None:
+            model["nodes"][0]["extra_body"] = extra_body
         config = {
             "id": "multi_api_router:api_upstream_1",
             "router_mode": "standalone",
@@ -616,6 +645,25 @@ class StandaloneProviderTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(TimeoutError):
             await provider.text_chat(prompt="hello")
         self.assertEqual(calls, ["api_upstream_1"])
+
+    async def test_standalone_only_passes_limits_supplied_by_caller(self):
+        provider = self.build_provider(extra_body={
+            "max_tokens": 10, "max_completion_tokens": 20, "custom_option": True,
+        })
+        client = provider.upstreams[0].client
+        client._query = AsyncMock(return_value=reply())
+        self.assertEqual(client.provider_config["custom_extra_body"], {
+            "custom_option": True, "enable_thinking": False,
+        })
+        with patch.object(router_module, "measure_request") as measure:
+            await provider.text_chat(prompt="large input")
+            measure.assert_not_called()
+        unbounded = client._query.await_args.args[0]
+        self.assertNotIn("max_tokens", unbounded)
+        self.assertNotIn("max_completion_tokens", unbounded)
+        for key in ("max_tokens", "max_completion_tokens"):
+            await provider.text_chat(prompt="hello", **{key: 999_999})
+            self.assertEqual(client._query.await_args.args[0][key], 999_999)
 
 
 if __name__ == "__main__":

@@ -49,6 +49,7 @@ class PoolApiTests(unittest.IsolatedAsyncioTestCase):
             _bounded_int=router_module.MultiApiRouterProvider._bounded_int
         )
         plugin._install_router_providers = AsyncMock()
+        plugin._collect_slot_references = AsyncMock(return_value={})
         self.plugin = plugin
         self.enterContext(patch.object(
             router_module, "json_response", side_effect=lambda data: {"ok": data}
@@ -94,9 +95,31 @@ class PoolApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("sk-test-fixture-1", json.dumps(data, ensure_ascii=False))
         self.assertNotIn("api_key", node)
 
+    async def test_migration_backup_failure_keeps_config_read_only(self):
+        self.plugin._commit_upstream_config = commit = AsyncMock()
+        with patch.object(router_pool, "backup_legacy_config", side_effect=PermissionError):
+            self.plugin._prepare_router_model()
+        self.assertTrue((await self.plugin.api_pool())["ok"]["migration"]["error"])
+        self.assertFalse((self.root / "router_model.json").exists())
+        for action in (
+            self.plugin.api_pool_node_save, self.plugin.api_pool_group_save,
+            self.plugin.api_pool_group_delete, self.plugin.api_pool_global_save,
+            self.plugin.api_save_upstreams,
+        ):
+            self.assertEqual((await self.call(action, {}))["status"], 503)
+        commit.assert_not_awaited()
+        self.plugin._install_router_providers.assert_not_awaited()
+
     async def test_new_api_is_public_only_by_default(self):
         commit = AsyncMock()
         self.plugin._commit_upstream_config = commit
+        for slot in range(2, 51):
+            self.plugin.config[f"upstream_{slot}"] = {
+                "name": "Schema placeholder", "api_base": "https://example.invalid",
+                "api_key": "", "model": "",
+            }
+        self.plugin.config["upstream_2"]["model"] = "未完成的旧配置"
+        self.plugin._collect_slot_references.return_value = {3: ["宿主偏好:umo"]}
         response = await self.call(self.plugin.api_pool_node_save, {
             "name": "新 API",
             "api_type": "chat",
@@ -108,7 +131,59 @@ class PoolApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("ok", response)
         candidate, delete_slots = commit.await_args.args
         self.assertEqual(delete_slots, set())
-        self.assertFalse(candidate["upstream_2"]["enabled"])
+        self.assertFalse(candidate["upstream_4"]["enabled"])
+        self.assertEqual(candidate["upstream_2"]["model"], "未完成的旧配置")
+        self.assertEqual(candidate["upstream_3"]["model"], "")
+
+    async def test_pool_add_rejects_unknown_references_but_allows_existing_edit(self):
+        self.plugin.config["upstream_1"].update(
+            enabled=False, route_enabled=True, priority=77,
+        )
+        self.plugin._collect_slot_references.return_value = None
+        self.plugin._commit_upstream_config = commit = AsyncMock()
+        payload = {
+            "name": "新名称", "api_type": "chat",
+            "api_base": "https://example.invalid/new",
+            "model": "model-new",
+        }
+        added = await self.call(self.plugin.api_pool_node_save, {
+            **payload, "api_key": "sk-test-fixture-new",
+        })
+        self.assertEqual(added["status"], 400)
+        commit.assert_not_awaited()
+        edited = await self.call(self.plugin.api_pool_node_save, {
+            **payload, "id": "api_upstream_1",
+        })
+        self.assertIn("ok", edited)
+        updated = commit.await_args.args[0]["upstream_1"]
+        self.assertTrue(updated["enabled"])
+        self.assertEqual(updated["priority"], 77)
+        self.assertEqual(updated["api_key"], "sk-test-fixture-1")
+
+    async def test_pool_capabilities_survive_config_reload_for_non_multimodal_api(self):
+        class Config(dict):
+            def save_config(self):
+                pass
+
+        self.plugin.config = Config(self.plugin.config)
+        self.plugin._health_results = {}
+        self.plugin._reload_router = AsyncMock(side_effect=self.plugin._refresh_router_model)
+        original = self.plugin.config["upstream_1"]
+        response = await self.call(self.plugin.api_pool_node_save, {
+            "id": "api_upstream_1",
+            "api_type": "image_generation",
+            "name": original["name"],
+            "api_base": original["api_base"],
+            "model": original["model"],
+            "supports_text": True,
+            "supports_image": True,
+            "supports_audio": False,
+            "supports_tools": False,
+        })
+        self.assertEqual(response["ok"]["nodes"][0]["capabilities"], ["text", "image"])
+        self.assertEqual(self.plugin.config["upstream_1"]["api_key"], original["api_key"])
+        self.plugin._prepare_router_model()
+        self.assertEqual(self.plugin._pool_view()["nodes"][0]["capabilities"], ["text", "image"])
 
     async def test_group_save_creates_number_and_members(self):
         response = await self.call(self.plugin.api_pool_group_save, {
@@ -149,7 +224,24 @@ class PoolApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("UTC+08:00", created["timezone_label"])
         self.assertEqual(created["schedule"][0]["start"], "08:00")
         self.assertFalse(created["schedule_pending"])
+        self.assertEqual(created["active_weekdays"], list(range(7)))
+        self.assertNotIn("days", created["schedule"][0])
+        self.assertEqual(created["policy"]["max_input_tokens"], 300_000)
+        self.assertEqual(created["policy"]["max_output_tokens"], 100_000)
         self.assertEqual(created["policy"]["per_try_timeout_seconds"], 30)
+        edited = await self.call(self.plugin.api_pool_group_save, {
+            "group_id": created["id"],
+            "active_weekdays": [5, 1, 5],
+            "policy": {"max_input_tokens": 123000, "max_output_tokens": 46000},
+        })
+        updated = next(group for group in edited["ok"]["groups"] if group["id"] == created["id"])
+        self.assertEqual(updated["active_weekdays"], [1, 5])
+        self.assertEqual(updated["policy"]["max_input_tokens"], 123000)
+        self.assertEqual(updated["policy"]["max_output_tokens"], 46000)
+        invalid = await self.call(self.plugin.api_pool_group_save, {
+            "group_id": created["id"], "active_weekdays": [7],
+        })
+        self.assertEqual(invalid["status"], 400)
 
     async def test_time_slot_group_without_default_is_rejected(self):
         response = await self.call(self.plugin.api_pool_group_save, {

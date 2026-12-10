@@ -202,6 +202,23 @@ class SaveSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.save(p, {"upstream_6": upstream(6)}))["status"], 400)
         self.assertEqual(p.config.saves, 0)
 
+    async def test_standalone_provider_references_block_legacy_slot_reuse(self):
+        (self.directory / "consumer.json").write_text(json.dumps({
+            "selected": "multi_api_router:api_upstream_6",
+        }))
+        self.preferences.return_value = [types.SimpleNamespace(
+            value={"val": "multi_api_router:api_upstream_7"},
+        )]
+        p = self.plugin()
+        refs = await p._collect_slot_references()
+        self.assertIn("consumer.json$.selected", refs[6])
+        self.assertIn("宿主偏好:umo.provider_perf_chat_completion", refs[7])
+        for slot in (6, 7):
+            self.assertEqual(
+                (await self.save(p, {f"upstream_{slot}": upstream(slot)}))["status"], 400
+            )
+        self.assertEqual(p.config.saves, 0)
+
     async def test_non_object_reference_file_is_incomplete(self):
         for value in ([], None, "fixture"):
             with self.subTest(value=value):

@@ -107,6 +107,14 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(report["created_nodes"], [])
         self.assertIsNotNone(router_pool.default_group(model))
 
+    def test_clean_install_default_group_uses_new_token_defaults(self):
+        model, _ = router_pool.migrate_legacy_config({
+            "max_input_chars": 262144, "max_output_tokens": 2048,
+        })
+        policy = router_pool.default_group(model)["policy"]
+        self.assertEqual(policy["max_input_tokens"], 300_000)
+        self.assertEqual(policy["max_output_tokens"], 100_000)
+
     def test_empty_route_still_creates_empty_default_group(self):
         config = {"upstream_1": legacy_upstream(1, enabled=False)}
         model, report = router_pool.migrate_legacy_config(config)
@@ -116,6 +124,16 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(default["members"], [])
         self.assertTrue(report["created_default_group"])
         self.assertTrue(report["warnings"])
+
+    def test_incomplete_enabled_slot_stays_in_pool_but_not_default_group(self):
+        config = legacy_config_50()
+        config["upstream_2"]["api_key"] = ""
+        model, _ = router_pool.migrate_legacy_config(config)
+        self.assertFalse(router_pool.find_node(model, "api_upstream_2")["enabled"])
+        self.assertNotIn(
+            "api_upstream_2",
+            {member["api_id"] for member in router_pool.default_group(model)["members"]},
+        )
 
     def test_default_policy_copies_legacy_global_values(self):
         model, _ = router_pool.migrate_legacy_config(legacy_config_50())
@@ -222,6 +240,29 @@ class MigrationTests(unittest.TestCase):
 class GroupModelTests(unittest.TestCase):
     def setUp(self):
         self.model, _ = router_pool.migrate_legacy_config(legacy_config_50())
+
+    def test_deleted_group_number_does_not_redirect_saved_provider_choices(self):
+        old = router_pool.create_group(self.model, "旧组")
+        router_pool.delete_group(self.model, old["id"])
+        restored, _ = router_pool.migrate_legacy_config(legacy_config_50(), self.model)
+        new = router_pool.create_group(restored, "新组")
+        self.assertEqual(new["number"], old["number"] + 1)
+
+    def test_removing_node_clears_schedule_and_protects_default_api(self):
+        group = router_pool.create_group(self.model, "夜间", "time_slot")
+        router_pool.update_group(self.model, group["id"], {
+            "default_api_id": "api_upstream_1",
+            "schedule": [{
+                "api_id": "api_upstream_2", "start": "22:00", "end": "04:00",
+                "enabled": True,
+            }],
+        })
+        with self.assertRaisesRegex(ValueError, "夜间"):
+            router_pool.validate_legacy_node_removal(self.model, {1})
+        router_pool.validate_legacy_node_removal(self.model, {2})
+        router_pool.remove_legacy_nodes(self.model, {2})
+        self.assertEqual(group["schedule"], [])
+        self.assertEqual(group["default_api_id"], "api_upstream_1")
 
     def test_group_number_auto_increment_and_many_to_many(self):
         first = router_pool.create_group(self.model, "群聊主链")

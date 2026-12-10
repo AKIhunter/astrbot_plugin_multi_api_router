@@ -26,12 +26,16 @@ BACKUP_DIRNAME = "backups"
 
 DEFAULT_GROUP_NAME = "默认路由"
 DEFAULT_GROUP_NUMBER = 1
+LEGACY_DEFAULT_INPUT_CHARS = 256 * 1024
+LEGACY_DEFAULT_OUTPUT_TOKENS = 2048
 GROUP_STANDARD = "standard"
 GROUP_TIME_SLOT = "time_slot"
 GROUP_TYPES = {GROUP_STANDARD, GROUP_TIME_SLOT}
 TIMEZONE_MODE_LOCAL = "local"
 TIMEZONE_MODE_OFFSET = "offset"
 TIMEZONE_MODES = {TIMEZONE_MODE_LOCAL, TIMEZONE_MODE_OFFSET}
+# Sunday is 0, matching the existing weekday controls.
+ALL_WEEKDAYS = tuple(range(7))
 
 CHAT_COMPATIBLE_TYPES = {"chat", "image_to_text", "multimodal"}
 API_TYPE_LABELS = {
@@ -108,8 +112,8 @@ NEW_GROUP_POLICY_DEFAULTS = {
     "retry_on": list(ALL_ERROR_TOKENS),
     "degrade_on": list(ALL_ERROR_TOKENS),
     "max_input_chars": 262144,
-    "max_input_tokens": 65536,
-    "max_output_tokens": 4096,
+    "max_input_tokens": 300_000,
+    "max_output_tokens": 100_000,
     "empty_response_degrade": False,
 }
 POLICY_INT_BOUNDS = {
@@ -163,7 +167,7 @@ def _safe_text(value: Any, limit: int = 2048) -> str:
     return str(value or "").strip()[:limit]
 
 
-def _raw_has_data(raw: Any) -> bool:
+def legacy_slot_has_data(raw: Any) -> bool:
     """判断槽位是否真的有用户配置。
 
     AstrBot 会把缺失的 upstream_N 补齐成带默认名称/Base 的占位对象；
@@ -237,10 +241,7 @@ def _parse_extra_body(raw: Mapping) -> dict:
 
 
 def _legacy_priority(raw: Mapping, slot: int) -> int:
-    try:
-        return int(raw.get("priority", slot * 10))
-    except (TypeError, ValueError):
-        return slot * 10
+    return _bounded_int(raw.get("priority"), slot * 10, -10000, 10000)
 
 
 def legacy_node(slot: int, raw: Mapping) -> dict:
@@ -278,7 +279,7 @@ def default_group_policy(config: Mapping | None) -> dict:
     retry = _bounded_int(cfg.get("upstream_retry_count"), 1, 0, 5)
     max_nodes = _bounded_int(cfg.get("max_attempts"), 3, 1, 5)
     max_input_chars = _bounded_int(
-        cfg.get("max_input_chars"), 256 * 1024, 1000, 2_000_000
+        cfg.get("max_input_chars"), LEGACY_DEFAULT_INPUT_CHARS, 1000, 2_000_000
     )
     return {
         "per_try_timeout_seconds": per_try,
@@ -293,9 +294,12 @@ def default_group_policy(config: Mapping | None) -> dict:
         "degrade_on": list(ALL_ERROR_TOKENS),
         "max_input_chars": max_input_chars,
         # 旧全局只有字符上限；按 AstrBot 的粗粒度估算换成一个 token 上限。
-        "max_input_tokens": max(1000, int(max_input_chars * 0.3)),
+        "max_input_tokens": (
+            max(1000, int(max_input_chars * 0.3)) if "max_input_chars" in cfg
+            else NEW_GROUP_POLICY_DEFAULTS["max_input_tokens"]
+        ),
         "max_output_tokens": _bounded_int(
-            cfg.get("max_output_tokens"), 2048, 1, 131072
+            cfg.get("max_output_tokens"), NEW_GROUP_POLICY_DEFAULTS["max_output_tokens"], 1, 131072
         ),
         "empty_response_degrade": False,
     }
@@ -345,7 +349,9 @@ def next_group_number(model: Mapping) -> int:
         for group in model.get("groups") or []
         if isinstance(group, dict)
     ]
-    return max([DEFAULT_GROUP_NUMBER, *numbers]) + 1
+    return max(
+        DEFAULT_GROUP_NUMBER, int(model.get("last_group_number") or 0), *numbers
+    ) + 1
 
 
 def group_provider_id(group: Mapping) -> str:
@@ -483,12 +489,12 @@ def migrate_legacy_config(
     routed_nodes: list[dict] = []
     for slot in range(1, 51):
         raw = cfg.get(f"upstream_{slot}")
-        if not _raw_has_data(raw):
+        if not legacy_slot_has_data(raw):
             continue
         node = legacy_node(slot, raw)
         priority[slot] = _legacy_priority(raw, slot)
         api_type = str(node.get("api_type") or "chat")
-        if _legacy_route_enabled(raw) and api_type in CHAT_COMPATIBLE_TYPES:
+        if node["enabled"] and _legacy_route_enabled(raw) and api_type in CHAT_COMPATIBLE_TYPES:
             routed_nodes.append(node)
         existing = nodes_by_id.get(node["id"])
         if existing is None:
@@ -499,10 +505,11 @@ def migrate_legacy_config(
             # 旧配置是兼容槽位的连接信息来源；保留节点上的其他扩展字段。
             for key in (
                 "name", "api_type", "base_url", "api_key_ref", "model",
-                "capabilities", "enabled", "legacy_slot", "extra_body",
-                "enable_thinking",
+                "enabled", "legacy_slot", "extra_body", "enable_thinking",
             ):
                 existing[key] = node[key]
+            if not existing.get("capabilities_customized"):
+                existing["capabilities"] = node["capabilities"]
 
     current_default = default_group(model)
     if current_default is None:
@@ -528,6 +535,14 @@ def migrate_legacy_config(
                 }
                 for index, node in enumerate(ordered)
             ]
+        policy = default_group_policy(cfg)
+        if not model["nodes"]:
+            # 宿主会给新安装补上旧全局默认值。空配置的默认组与新建组使用
+            # 相同的 token 默认值；如有用户调整过的值，仍按旧配置迁移。
+            if policy["max_input_chars"] == LEGACY_DEFAULT_INPUT_CHARS:
+                policy["max_input_tokens"] = NEW_GROUP_POLICY_DEFAULTS["max_input_tokens"]
+            if policy["max_output_tokens"] == LEGACY_DEFAULT_OUTPUT_TOKENS:
+                policy["max_output_tokens"] = NEW_GROUP_POLICY_DEFAULTS["max_output_tokens"]
         current_default = {
             "id": group_id,
             "number": number,
@@ -535,7 +550,7 @@ def migrate_legacy_config(
             "type": GROUP_STANDARD,
             "default": True,
             "members": members,
-            "policy": default_group_policy(cfg),
+            "policy": policy,
             "schedule": [],
             "created_at": _now_iso(),
             "updated_at": _now_iso(),
@@ -663,12 +678,12 @@ def load_or_migrate(
 
 def validate_policy(payload: Mapping | None, base: Mapping | None = None) -> dict:
     source = payload if isinstance(payload, Mapping) else {}
-    policy = deepcopy(base) if isinstance(base, Mapping) else new_group_policy()
+    policy = new_group_policy()
+    if isinstance(base, Mapping):
+        policy.update(deepcopy(base))
     for key, (low, high) in POLICY_INT_BOUNDS.items():
-        if key in source:
-            policy[key] = _bounded_int(source[key], int(policy[key]), low, high)
-        else:
-            policy[key] = _bounded_int(policy.get(key), NEW_GROUP_POLICY_DEFAULTS[key], low, high)
+        current = _bounded_int(policy.get(key), NEW_GROUP_POLICY_DEFAULTS[key], low, high)
+        policy[key] = _bounded_int(source.get(key), current, low, high)
     if "retry_interval_seconds" in source:
         policy["retry_interval_seconds"] = _bounded_float(
             source["retry_interval_seconds"],
@@ -792,6 +807,11 @@ def timezone_label(mode: Any, offset_minutes: Any = 0) -> str:
     return f"服务器本地（{info['name']}，{format_utc_offset(info['offset_minutes'])}）"
 
 
+def time_slot_weekdays(group: Mapping) -> list[int]:
+    days = group.get("active_weekdays")
+    return list(days) if isinstance(days, list) else list(ALL_WEEKDAYS)
+
+
 def _validate_schedule(model: Mapping, schedule: Any) -> list[dict]:
     if schedule is None:
         return []
@@ -819,21 +839,6 @@ def _validate_schedule(model: Mapping, schedule: Any) -> list[dict]:
             raise ValueError(f"schedule[{index}] 的时间格式无效")
         if start_minutes == end_minutes:
             raise ValueError(f"schedule[{index}] 的开始和结束时间不能相同")
-        days = item.get("days")
-        if days is None:
-            days = []
-        if not isinstance(days, list):
-            raise ValueError(f"schedule[{index}] 的 days 必须是数组")
-        normalized_days = []
-        for day in days:
-            try:
-                value = int(day)
-            except (TypeError, ValueError):
-                raise ValueError(f"schedule[{index}] 的 days 含非法值: {day}")
-            if value < 0 or value > 6:
-                raise ValueError(f"schedule[{index}] 的 days 必须在 0 到 6 之间")
-            if value not in normalized_days:
-                normalized_days.append(value)
         slot_id = _safe_text(item.get("id"), 32) or f"slot_{index + 1}"
         if slot_id in seen_ids:
             raise ValueError(f"schedule[{index}] 的时间段 ID 重复: {slot_id}")
@@ -843,7 +848,6 @@ def _validate_schedule(model: Mapping, schedule: Any) -> list[dict]:
             "api_id": api_id,
             "start": start,
             "end": end,
-            "days": sorted(normalized_days),
             "enabled": bool(item.get("enabled", True)),
         })
     enabled_ranges = [
@@ -894,7 +898,10 @@ def create_group(model: dict, name: Any, group_type: Any = GROUP_STANDARD) -> di
         "created_at": _now_iso(),
         "updated_at": _now_iso(),
     }
+    if kind == GROUP_TIME_SLOT:
+        group["active_weekdays"] = list(ALL_WEEKDAYS)
     model.setdefault("groups", []).append(group)
+    model["last_group_number"] = number
     model["updated_at"] = _now_iso()
     return group
 
@@ -940,6 +947,15 @@ def update_group(model: dict, group_id: str, payload: Mapping) -> dict:
         if group.get("type") != GROUP_TIME_SLOT:
             raise ValueError("只有时段组可以编辑 schedule")
         group["schedule"] = _validate_schedule(model, payload.get("schedule"))
+    if "active_weekdays" in payload:
+        if group.get("type") != GROUP_TIME_SLOT:
+            raise ValueError("只有时段组可以设置生效星期")
+        days = payload["active_weekdays"]
+        if not isinstance(days, list) or any(
+            type(day) is not int or day not in ALL_WEEKDAYS for day in days
+        ):
+            raise ValueError("生效星期必须是 0 到 6 的数字数组")
+        group["active_weekdays"] = sorted(set(days))
     if "default_api_id" in payload:
         if group.get("type") != GROUP_TIME_SLOT:
             raise ValueError("只有时段组可以设置默认 API")
@@ -981,14 +997,27 @@ def delete_group(model: dict, group_id: str) -> None:
         raise ValueError(f"路由组不存在: {group_id}")
     if group.get("default") or group_id == str(model.get("default_group_id") or ""):
         raise ValueError("“默认路由”组禁止删除")
+    # 删除最高编号后也不回收，避免已有 Provider 选择指向另一个组。
+    model["last_group_number"] = next_group_number(model) - 1
     model["groups"] = [
         item for item in model.get("groups") or [] if item is not group
     ]
     model["updated_at"] = _now_iso()
 
 
+def validate_legacy_node_removal(model: Mapping, slots: set[int]) -> None:
+    ids = {f"api_upstream_{slot}" for slot in slots}
+    groups = [
+        str(group.get("name") or group.get("id"))
+        for group in model.get("groups") or []
+        if isinstance(group, dict) and group.get("default_api_id") in ids
+    ]
+    if groups:
+        raise ValueError(f"请先更换时段组的默认 API：{'、'.join(groups)}")
+
+
 def remove_legacy_nodes(model: dict, slots: set[int] | list[int]) -> list[str]:
-    """显式删除旧槽位时，把对应节点和组成员一并移除。
+    """显式删除旧槽位时，一并清理组成员和时段引用。
 
     常规启动迁移不会调用这里；只有在用户保存删除清单后才执行。
     """
@@ -1005,6 +1034,10 @@ def remove_legacy_nodes(model: dict, slots: set[int] | list[int]) -> list[str]:
         group["members"] = [
             member for member in group.get("members") or []
             if str(member.get("api_id")) not in ids
+        ]
+        group["schedule"] = [
+            item for item in group.get("schedule") or []
+            if str(item.get("api_id")) not in ids
         ]
     model["updated_at"] = _now_iso()
     return sorted(ids)
