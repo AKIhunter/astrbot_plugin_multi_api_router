@@ -1,3 +1,5 @@
+import { createVisibilityPoller, mergeHealthResults } from "./health_refresh.js?v=2.0.1";
+
 const bridge = window.AstrBotPluginView || window.AstrBotPluginPage;
 
 const API_TYPE_LABELS = {
@@ -105,6 +107,9 @@ function currentTimeLabel(mode, offsetMinutes) {
 
 let state = { nodes: [], groups: [], stats: {}, hard_cap: {}, migration: {} };
 let editingNode = null;
+let nodeFormRevision = 0;
+let revealedKey = null;
+let healthRevision = 0;
 let editingGroup = null;
 let memberDraft = [];
 let memberSelection = "";
@@ -213,6 +218,9 @@ function healthInfo(node) {
       title: health.status || "正常",
     };
   }
+  if (health.disposition === "not_an_error") {
+    return { state: "unknown", label: "未判定", detail: health.status || "", title: health.status || "未判定" };
+  }
   const statusCode = Number(health.http_status || 0);
   const detail = statusCode >= 400
     ? `HTTP ${statusCode}`
@@ -234,6 +242,18 @@ function healthBadgeHtml(node) {
       <span class="muted">${escapeHtml(info.label)}${info.detail ? ` · ${escapeHtml(info.detail)}` : ""}</span>
     </span>
   `;
+}
+
+async function refreshHealth() {
+  const snapshot = state;
+  const revision = healthRevision;
+  const { health } = await bridge.apiGet("pool/health");
+  if (snapshot !== state || revision !== healthRevision) return;
+  const changed = mergeHealthResults(state.nodes, health);
+  for (const card of publicList.children) {
+    const node = changed.get(card.dataset.nodeId);
+    if (node) card.querySelector(".health-line").outerHTML = healthBadgeHtml(node);
+  }
 }
 
 async function load() {
@@ -660,11 +680,19 @@ function toggleGroupEditors() {
 
 function resetNodeForm(node = null) {
   editingNode = node;
+  nodeFormRevision += 1;
+  revealedKey = null;
   $("#node-dialog-title").textContent = node ? "编辑 API 连接" : "新建 API";
   $("#node-name").value = node ? node.name || "" : "";
   $("#node-api-type").value = node ? node.api_type || "chat" : "chat";
   $("#node-base-url").value = node ? node.base_url || "" : "";
   $("#node-api-key").value = node ? node.api_key_masked || "" : "";
+  setNodeKeyVisible(false);
+  $("#node-key-toggle").disabled = false;
+  $("#node-thinking").checked = Boolean(node?.enable_thinking);
+  $("#node-thinking-field").hidden = !CHAT_COMPATIBLE_TYPES.has($("#node-api-type").value);
+  $("#node-delete").hidden = !node;
+  $("#node-delete").disabled = false;
   $("#node-model").value = node ? node.model || "" : "";
   const capabilities = new Set(node ? node.capabilities || [] : ["text", "tool_use"]);
   $("#node-cap-text").checked = capabilities.has("text");
@@ -673,7 +701,7 @@ function resetNodeForm(node = null) {
   $("#node-cap-tools").checked = capabilities.has("tool_use");
   $("#node-capability-error").hidden = true;
   $("#node-key-hint").textContent = node
-    ? "当前显示掩码；不修改会沿用原 Key。清空输入框会删除 Key。"
+    ? "保留掩码即可沿用原 Key，替换时直接输入新 Key。"
     : "新增 API 默认只进公共池，不自动加入任何组。";
   $("#node-provider-preview").textContent = node
     ? `Provider ID：${providerId(node)}`
@@ -681,8 +709,52 @@ function resetNodeForm(node = null) {
   resetModelPicker();
 }
 
+function setNodeKeyVisible(visible) {
+  const input = $("#node-api-key");
+  const toggle = $("#node-key-toggle");
+  input.type = visible ? "text" : "password";
+  toggle.textContent = visible ? "隐藏 Key" : "显示 Key";
+  toggle.setAttribute("aria-pressed", String(visible));
+  toggle.hidden = !visible && !(editingNode?.api_key_present && input.value === editingNode.api_key_masked);
+}
+
+async function toggleNodeKey() {
+  const input = $("#node-api-key");
+  const toggle = $("#node-key-toggle");
+  if (input.type === "text") {
+    if (input.value === revealedKey) input.value = editingNode.api_key_masked;
+    revealedKey = null;
+    setNodeKeyVisible(false);
+    return;
+  }
+  if (!editingNode?.api_key_present || input.value !== editingNode.api_key_masked) return;
+  const revision = nodeFormRevision;
+  const masked = input.value;
+  toggle.disabled = true;
+  try {
+    const { api_key: key } = await bridge.apiPost("pool/node/reveal", { id: editingNode.id });
+    if (revision !== nodeFormRevision || !nodeDialog.open || input.value !== masked) return;
+    if (typeof key !== "string" || !key) throw new Error("此 API 没有可显示的 Key");
+    revealedKey = key;
+    input.value = key;
+    setNodeKeyVisible(true);
+  } catch (error) {
+    if (revision === nodeFormRevision && nodeDialog.open) {
+      showToast(error.message || "查看 API Key 失败", true);
+    }
+  } finally {
+    if (revision === nodeFormRevision) toggle.disabled = false;
+  }
+}
+
+function nodeKeyToSubmit() {
+  const key = $("#node-api-key").value;
+  return revealedKey !== null && key === revealedKey ? editingNode.api_key_masked : key;
+}
+
 function applyCapabilitiesForType() {
   const apiType = $("#node-api-type").value;
+  $("#node-thinking-field").hidden = !CHAT_COMPATIBLE_TYPES.has(apiType);
   const flags = API_TYPE_CAPABILITIES[apiType] || API_TYPE_CAPABILITIES.chat;
   for (const [key, inputId] of [["text", "#node-cap-text"], ["image", "#node-cap-image"], ["audio", "#node-cap-audio"], ["tool_use", "#node-cap-tools"]]) {
     $(inputId).checked = Boolean(flags[key]);
@@ -759,7 +831,7 @@ function resetModelPicker() {
 
 async function fetchModels() {
   const apiBase = $("#node-base-url").value.trim();
-  const apiKey = $("#node-api-key").value;
+  const apiKey = nodeKeyToSubmit();
   const button = $("#node-fetch-models");
   const select = $("#node-model-options");
   const hint = $("#node-model-hint");
@@ -809,13 +881,14 @@ async function saveNode(event) {
     name: $("#node-name").value.trim(),
     api_type: apiType,
     api_base: $("#node-base-url").value.trim(),
-    api_key: $("#node-api-key").value,
+    api_key: nodeKeyToSubmit(),
     model: $("#node-model").value.trim(),
     supports_text: $("#node-cap-text").checked,
     supports_image: $("#node-cap-image").checked,
     supports_audio: $("#node-cap-audio").checked,
     supports_tools: $("#node-cap-tools").checked,
   };
+  if (CHAT_COMPATIBLE_TYPES.has(apiType)) payload.enable_thinking = $("#node-thinking").checked;
   if (CHAT_COMPATIBLE_TYPES.has(apiType) && !(
     payload.supports_text || payload.supports_image || payload.supports_audio
   )) {
@@ -885,20 +958,40 @@ async function saveGroup(event) {
   }
 }
 
-async function deleteGroup() {
-  if (!editingGroup || !editingGroup.deletable) return;
-  const message = `确认删除路由组 #${editingGroup.number}「${editingGroup.name}」？`;
+function confirmDeletion(message) {
   $("#confirm-message").textContent = message;
   confirmDialog.returnValue = "";
   confirmDialog.showModal();
-  const confirmed = await new Promise((resolve) => {
+  return new Promise((resolve) => {
     confirmDialog.addEventListener(
       "close",
       () => resolve(confirmDialog.returnValue === "confirm"),
       { once: true },
     );
   });
-  if (!confirmed) return;
+}
+
+async function deleteNode() {
+  if (!editingNode) return;
+  const node = editingNode;
+  const button = $("#node-delete");
+  button.disabled = true;
+  try {
+    if (!await confirmDeletion(`删除「${node.name || node.id}」？它会从公共池、标准组和已配置的时段中移除。`)) return;
+    state = await bridge.apiPost("pool/node/delete", { id: node.id });
+    nodeDialog.close();
+    renderAll();
+    showToast("API 已删除");
+  } catch (error) {
+    showToast(error.message || "删除 API 失败", true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function deleteGroup() {
+  if (!editingGroup || !editingGroup.deletable) return;
+  if (!await confirmDeletion(`确认删除路由组 #${editingGroup.number}「${editingGroup.name}」？`)) return;
   try {
     await bridge.apiPost("pool/group/delete", { group_id: editingGroup.id });
     groupDialog.close();
@@ -960,6 +1053,7 @@ async function testNode(node) {
     const response = await bridge.apiPost("pool/node/test", { id: node.id });
     const result = response.result || {};
     if (response.node && response.node.id) {
+      healthRevision += 1;
       const index = state.nodes.findIndex((item) => item.id === response.node.id);
       if (index >= 0) state.nodes[index] = response.node;
       renderPublicList();
@@ -1144,12 +1238,10 @@ for (const selector of ["#node-base-url", "#node-api-key"]) {
     $("#node-model-options").hidden = true;
   });
 }
-$("#legacy-entry-button").addEventListener("click", () => {
-  $("#legacy-notice").hidden = false;
+$("#node-api-key").addEventListener("input", () => {
+  setNodeKeyVisible($("#node-api-key").type === "text");
 });
-$("#legacy-notice-close").addEventListener("click", () => {
-  $("#legacy-notice").hidden = true;
-});
+$("#node-key-toggle").addEventListener("click", toggleNodeKey);
 $("#new-node-button").addEventListener("click", () => {
   resetNodeForm();
   nodeDialog.showModal();
@@ -1162,6 +1254,14 @@ $("#node-form").addEventListener("submit", saveNode);
 $("#group-form").addEventListener("submit", saveGroup);
 $("#node-close").addEventListener("click", () => nodeDialog.close());
 $("#node-cancel").addEventListener("click", () => nodeDialog.close());
+$("#node-delete").addEventListener("click", deleteNode);
+nodeDialog.addEventListener("close", () => {
+  if (nodeDialog.open) return;
+  nodeFormRevision += 1;
+  revealedKey = null;
+  $("#node-api-key").value = "";
+  setNodeKeyVisible(false);
+});
 $("#group-close").addEventListener("click", () => groupDialog.close());
 $("#group-cancel").addEventListener("click", () => groupDialog.close());
 $("#group-delete").addEventListener("click", deleteGroup);
@@ -1192,4 +1292,7 @@ for (const button of document.querySelectorAll(".tab")) {
   button.addEventListener("click", () => switchTab(button.dataset.tab));
 }
 
+const healthPoller = createVisibilityPoller({ refresh: refreshHealth });
+document.addEventListener("visibilitychange", healthPoller.onVisibilityChange);
+healthPoller.start();
 load();

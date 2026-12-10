@@ -135,6 +135,14 @@ class MigrationTests(unittest.TestCase):
             {member["api_id"] for member in router_pool.default_group(model)["members"]},
         )
 
+    def test_legacy_thinking_in_extra_body_is_preserved(self):
+        raw = legacy_upstream(1)
+        for extra in ('{"enable_thinking": true}', {"enable_thinking": True}):
+            raw["extra_body"] = extra
+            self.assertTrue(router_pool.legacy_node(1, raw)["enable_thinking"])
+        raw["enable_thinking"] = False
+        self.assertFalse(router_pool.legacy_node(1, raw)["enable_thinking"])
+
     def test_default_policy_copies_legacy_global_values(self):
         model, _ = router_pool.migrate_legacy_config(legacy_config_50())
         policy = router_pool.default_group(model)["policy"]

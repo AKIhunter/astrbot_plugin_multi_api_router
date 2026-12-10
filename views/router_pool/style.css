@@ -90,20 +90,6 @@ main { padding: 20px clamp(18px, 4vw, 48px) 64px; }
 
 .global-strip-copy { flex: 1 1 320px; display: grid; gap: 2px; }
 .global-strip-copy span { color: var(--muted); font-size: 12px; }
-.legacy-notice {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-  padding: 12px 14px;
-  margin-bottom: 16px;
-  border: 1px solid #5c4a1d;
-  border-radius: var(--radius);
-  background: #2a220f;
-  color: #e3b341;
-}
-.legacy-notice span { flex: 1 1 420px; color: #c9b98e; font-size: 12px; }
-.legacy-notice code { color: #e3b341; }
 .hard-cap-seconds { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 .hard-cap-seconds input { width: 96px; }
 
@@ -400,6 +386,11 @@ dialog.dialog::backdrop { background: rgba(0, 0, 0, 0.66); backdrop-filter: blur
 .field small { color: var(--muted); }
 .input-with-button { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .input-with-button input { flex: 1 1 260px; }
+.key-controls { display: flex; align-items: center; gap: 8px; }
+.key-controls input { flex: 1; }
+.key-controls button { flex-shrink: 0; }
+.node-thinking { margin-top: 6px; }
+#confirm-message { overflow-wrap: anywhere; }
 .option-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .option-fieldset legend { padding: 0; color: var(--muted); font-size: 12px; }
 .option-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }

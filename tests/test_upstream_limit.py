@@ -9,7 +9,7 @@ ROOT = Path(router.__file__).parent
 
 
 class UpstreamLimitTests(unittest.TestCase):
-    def test_backend_schema_and_page_agree_on_50(self):
+    def test_backend_and_schema_agree_on_50(self):
         self.assertEqual(router.MAX_UPSTREAMS, 50)
         schema = json.loads((ROOT / "_conf_schema.json").read_text(encoding="utf-8-sig"))
         for slot in range(1, 51):
@@ -23,8 +23,6 @@ class UpstreamLimitTests(unittest.TestCase):
             schema["upstream_50"]["items"]["priority"]["default"],
             500,
         )
-        app_js = (ROOT / "views" / "upstreams" / "app.js").read_text(encoding="utf-8")
-        self.assertIn("const MAX_UPSTREAMS = 50;", app_js)
 
     def test_render_slots_and_pinned_slot_accept_50(self):
         plugin = object.__new__(router.MultiApiRouterPlugin)

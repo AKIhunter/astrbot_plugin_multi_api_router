@@ -43,6 +43,7 @@ class PoolApiTests(unittest.IsolatedAsyncioTestCase):
         plugin.config = deepcopy(self.config)
         plugin.router_model = self.model
         plugin._migration_report = {}
+        plugin._health_results = {}
         plugin._model_persist_enabled = True
         plugin._router_data_dir = self.root
         plugin.router = types.SimpleNamespace(
@@ -95,6 +96,51 @@ class PoolApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("sk-test-fixture-1", json.dumps(data, ensure_ascii=False))
         self.assertNotIn("api_key", node)
 
+    async def test_pool_delete_commits_slot_removal_and_updates_groups(self):
+        class Config(dict):
+            def save_config(self):
+                pass
+
+        plugin = self.plugin
+        plugin.config = Config(plugin.config)
+        plugin._binding_checkpoint = lambda: None
+        plugin._reload_router = AsyncMock(side_effect=plugin._refresh_router_model)
+        plugin._health_results[1] = {"ok": True}
+        removed = await self.call(plugin.api_pool_node_delete, {"id": "api_upstream_1"})
+        self.assertEqual(removed["ok"]["nodes"], [])
+        self.assertEqual(removed["ok"]["groups"][0]["members"], [])
+        self.assertNotIn("upstream_1", plugin.config)
+        self.assertEqual((await plugin.api_pool_health())["ok"], {"health": {}})
+        self.assertEqual(router_pool.load_model(self.root)["nodes"], [])
+
+    async def test_pool_delete_blocks_external_users_and_time_slot_defaults(self):
+        plugin = self.plugin
+        plugin._commit_upstream_config = commit = AsyncMock()
+        payload = {"id": "api_upstream_1"}
+        for references in ({1: ["consumer.json$.id"]}, None):
+            plugin._collect_slot_references.return_value = references
+            self.assertEqual((await self.call(plugin.api_pool_node_delete, payload))["status"], 409)
+        plugin._collect_slot_references.return_value = {}
+        group = router_pool.create_group(plugin.router_model, "时段组", "time_slot")
+        router_pool.update_group(plugin.router_model, group["id"], {"default_api_id": "api_upstream_1"})
+        response = await self.call(plugin.api_pool_node_delete, payload)
+        self.assertEqual(response["status"], 400)
+        self.assertIn("时段组", response["error"])
+        commit.assert_not_awaited()
+
+    async def test_pool_reveal_by_id_uses_existing_audit_path(self):
+        plugin = self.plugin
+        plugin._state_path = self.root / "auto_bindings.json"
+        request = types.SimpleNamespace(
+            username="fixture-admin", json=AsyncMock(return_value={"id": "api_upstream_1"}),
+        )
+        with patch.object(router_module, "request", request):
+            response = await plugin.api_reveal_upstream_key()
+        self.assertEqual(response["ok"]["api_key"], "sk-test-fixture-1")
+        audit = plugin._reveal_audit_path().read_text()
+        self.assertEqual(json.loads(audit)["slot"], 1)
+        self.assertNotIn("sk-test-fixture-1", audit)
+
     async def test_migration_backup_failure_keeps_config_read_only(self):
         self.plugin._commit_upstream_config = commit = AsyncMock()
         with patch.object(router_pool, "backup_legacy_config", side_effect=PermissionError):
@@ -134,6 +180,14 @@ class PoolApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(candidate["upstream_4"]["enabled"])
         self.assertEqual(candidate["upstream_2"]["model"], "未完成的旧配置")
         self.assertEqual(candidate["upstream_3"]["model"], "")
+
+    async def test_public_pool_allocates_slot_50_and_reports_when_full(self):
+        for slot in range(1, 50):
+            self.plugin.config[f"upstream_{slot}"] = {"model": f"model-{slot}"}
+        self.assertEqual(await self.plugin._first_free_slot(), 50)
+        self.plugin.config["upstream_50"] = {"model": "model-50"}
+        with self.assertRaisesRegex(ValueError, "最多 50"):
+            await self.plugin._first_free_slot()
 
     async def test_pool_add_rejects_unknown_references_but_allows_existing_edit(self):
         self.plugin.config["upstream_1"].update(

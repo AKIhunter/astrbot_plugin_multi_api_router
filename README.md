@@ -5,7 +5,7 @@
 # 多 API 模型路由
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-4.29%2B-50bda3)](https://github.com/AstrBotDevs/AstrBot)
-![Version](https://img.shields.io/badge/Version-2.0.0-e9b949)
+![Version](https://img.shields.io/badge/Version-2.0.1-e9b949)
 [![Stars](https://img.shields.io/github/stars/AKIhunter/astrbot_plugin_multi_api_router?style=flat&color=e9b949)](https://github.com/AKIhunter/astrbot_plugin_multi_api_router/stargazers)
 
 </div>
@@ -28,7 +28,7 @@ LivingEmotion & LivingHello 插件鱼群（QQ 群 991350637），验证：实现
 
 > 从 1.x 升级？`multi_api_router` 改为使用默认组，组内失败后不会再自动回退 AstrBot 主模型。请先看[升级指南](docs/upgrade-2.0.0.md)。
 
-1. 安装插件，再打开 **插件页面 → 多 API 模型路由 → 公共池与路由组**。
+1. 安装插件，再打开 **插件页面 → 多 API 模型路由**。公共池和组池都在这个页面。
 2. 点 **新建 API**，填写名称、API Base、API Key 和模型 ID。模型可以手填，也可用当前连接获取列表后点选。按实际支持情况勾选能力，再保存。
 3. 如果要自动路由，打开 **组池**，把 API 加入「默认路由」或新建标准组、时段组。新增 API 默认只进公共池。
 4. 在 AstrBot 或其他插件里选择对应的 Provider。组和 API 编辑页都能查看各自的 ID。
@@ -44,7 +44,7 @@ LivingEmotion & LivingHello 插件鱼群（QQ 群 991350637），验证：实现
 
 | 在哪里配置 | 配什么 |
 | --- | --- |
-| 公共池 | API 连接、模型和能力。可切换卡片或列表，按别名、ID 或模型搜索 |
+| 公共池 | 新建、编辑、测试和删除 API，设置模型与能力。可切换卡片或列表，按别名、ID 或模型搜索 |
 | 标准组 | 选择和排序成员，按组设置超时、重试与预算 |
 | 时段组 | 选择时区、生效星期、时段和默认 API。新建时默认勾选七天 |
 
@@ -76,6 +76,8 @@ LivingEmotion & LivingHello 插件鱼群（QQ 群 991350637），验证：实现
 
 ## 🧩 兼容性与升级
 
+从 `2.0.0` 更新到 `2.0.1` 后，侧栏只保留「多 API 模型路由」。已配置的 API、分组和 Provider ID 无需重建。请在 AstrBot 插件管理中更新；如果手动安装，请替换插件程序目录并保留配置和数据。
+
 从 `1.3.11` 升级时，原先启用路由且配置完整的聊天兼容 API 会按旧优先级加入默认组。未启用的 API、配置不全的记录和非聊天协议留在公共池；系统预填空槽不迁移。Key 仍存原配置，组模型只保存引用。
 
 > **升级前先备份。** 如果依赖旧版的主模型兜底，请在调用方显式配置回退，或把对应的聊天 API 加到默认组末尾。详细步骤见[升级、核对与回退指南](docs/upgrade-2.0.0.md)。
@@ -93,4 +95,4 @@ LivingEmotion & LivingHello 插件鱼群（QQ 群 991350637），验证：实现
 
 ## 📜 更新日志
 
-**2.0.0** 正式引入公共池、标准组和时段组。旧指定上游保持原行为，旧整体入口改走默认组。[查看完整更新日志](CHANGELOG.md)。
+**2.0.1** 统一侧栏和控制台名称，移除旧页面，把 API 维护操作集中到公共池。[查看完整更新日志](CHANGELOG.md)。

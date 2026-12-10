@@ -2689,7 +2689,7 @@ class MultiApiRouterProvider(Provider):
     PLUGIN_NAME,
     "AKIhunter",
     "集中管理 OpenAI 兼容 API，按优先级或时段为 AstrBot 分配模型",
-    "2.0.0",
+    "2.0.1",
 )
 class MultiApiRouterPlugin(Star):
     def __init__(self, context: Context, config: dict | None = None):
@@ -3840,6 +3840,24 @@ class MultiApiRouterPlugin(Star):
             "保存公共池 API 连接信息",
         )
         self.context.register_web_api(
+            f"/{PLUGIN_NAME}/pool/node/delete",
+            self.api_pool_node_delete,
+            ["POST"],
+            "删除没有外部引用的公共池 API",
+        )
+        self.context.register_web_api(
+            f"/{PLUGIN_NAME}/pool/node/reveal",
+            self.api_reveal_upstream_key,
+            ["POST"],
+            "按需揭示单个公共池 API 的 Key（需登录，写审计日志）",
+        )
+        self.context.register_web_api(
+            f"/{PLUGIN_NAME}/pool/health",
+            self.api_pool_health,
+            ["GET"],
+            "查看公共池健康状态，不发起检测",
+        )
+        self.context.register_web_api(
             f"/{PLUGIN_NAME}/pool/node/test",
             self.api_pool_node_test,
             ["POST"],
@@ -4555,6 +4573,7 @@ class MultiApiRouterPlugin(Star):
             "base_url": str(node.get("base_url") or ""),
             "model": str(node.get("model") or ""),
             "enabled": bool(node.get("enabled", False)),
+            "enable_thinking": bool(node.get("enable_thinking", False)),
             "health": health,
             "capabilities": list(node.get("capabilities") or []),
             "capability_label": _capability_text(
@@ -4718,6 +4737,15 @@ class MultiApiRouterPlugin(Star):
     async def api_pool(self):
         return json_response(self._pool_view())
 
+    async def api_pool_health(self):
+        model = self._ensure_router_model()
+        return json_response({
+            "health": {
+                node["id"]: self._health_results.get(node.get("legacy_slot"))
+                for node in model["nodes"]
+            }
+        })
+
     def _config_write_lock(self) -> asyncio.Lock:
         if not hasattr(self, "_save_lock"):
             self._save_lock = asyncio.Lock()
@@ -4832,6 +4860,42 @@ class MultiApiRouterPlugin(Star):
             logger.exception("[MultiApiRouter] 保存公共池 API 失败")
             return error_response("保存或生效失败，请查看日志中的回滚结果。", status_code=500)
         return json_response(self._pool_view())
+
+    async def api_pool_node_delete(self):
+        payload = await request.json(default={})
+        if not isinstance(payload, dict) or set(payload) != {"id"}:
+            return error_response("请提供要删除的 API ID", status_code=400)
+        async with self._config_write_lock():
+            if (error := self._migration_write_error()) is not None:
+                return error
+            model = self._ensure_router_model()
+            node = router_pool.find_node(model, str(payload.get("id") or "").strip())
+            if node is None:
+                return error_response("公共池中不存在此 API", status_code=404)
+            slot = int(node.get("legacy_slot") or 0)
+            if not 1 <= slot <= MAX_UPSTREAMS:
+                return error_response("该 API 没有关联的配置槽位", status_code=400)
+            try:
+                router_pool.validate_legacy_node_removal(model, {slot})
+                references = await self._collect_slot_references()
+                if references is None:
+                    return error_response("无法核对外部引用，暂不能删除此 API。", status_code=409)
+                if references.get(slot):
+                    return error_response(
+                        "此 API 仍被 AstrBot 或其他插件使用。请先更换对应的 Provider，再删除。",
+                        status_code=409,
+                    )
+                if slot in getattr(self, "_health_inflight", set()):
+                    return error_response("此 API 正在检测，请稍后删除。", status_code=409)
+                candidate = deepcopy(dict(self.config))
+                candidate.pop(f"upstream_{slot}", None)
+                await self._commit_upstream_config(candidate, {slot})
+            except ValueError as exc:
+                return error_response(str(exc), status_code=400)
+            except Exception:
+                logger.exception("[MultiApiRouter] 删除公共池 API 失败")
+                return error_response("删除或生效失败，请查看日志中的回滚结果。", status_code=500)
+            return json_response(self._pool_view())
 
     async def _apply_router_model(self, candidate: dict):
         old_model = deepcopy(self.router_model)
@@ -5357,14 +5421,18 @@ class MultiApiRouterPlugin(Star):
         payload = await request.json(default={})
         if not isinstance(payload, dict):
             return error_response("请求体必须是 JSON 对象", status_code=400)
-        unknown = set(payload) - {"slot"}
-        if unknown:
-            return error_response(
-                f"包含不支持的字段: {sorted(unknown)}",
-                status_code=400,
-            )
+        if set(payload) == {"id"}:
+            model = self._ensure_router_model()
+            node = router_pool.find_node(model, str(payload.get("id") or "").strip())
+            if node is None:
+                return error_response("公共池中不存在此 API", status_code=404)
+            raw_slot = node.get("legacy_slot")
+        elif set(payload) == {"slot"}:
+            raw_slot = payload["slot"]
+        else:
+            return error_response("请提供一个 API ID 或上游编号", status_code=400)
         try:
-            slot = int(payload.get("slot"))
+            slot = int(raw_slot)
         except (TypeError, ValueError):
             return error_response(
                 f"slot 必须是 1 到 {MAX_UPSTREAMS} 之间的整数",

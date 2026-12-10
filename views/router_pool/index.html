@@ -3,18 +3,17 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>公共池与路由组</title>
-    <link rel="stylesheet" href="./style.css?v=2.0.0" />
+    <title>多 API 模型路由</title>
+    <link rel="stylesheet" href="./style.css?v=2.0.1" />
   </head>
   <body>
     <header class="topbar">
       <div>
         <p class="eyebrow">MULTI API ROUTER</p>
-        <h1>公共池与路由组</h1>
+        <h1>多 API 模型路由</h1>
         <p class="subtitle" id="subtitle">正在读取公共池</p>
       </div>
       <div class="topbar-actions">
-        <button class="button secondary" id="legacy-entry-button" type="button">旧版上游配置</button>
         <button class="button secondary" id="refresh-button" type="button">刷新</button>
         <button class="button secondary" id="new-group-button" type="button">新建路由组</button>
         <button class="button" id="new-node-button" type="button">新建 API</button>
@@ -22,14 +21,6 @@
     </header>
 
     <main>
-      <section class="legacy-notice" id="legacy-notice" hidden>
-        <strong>旧版上游配置是独立插件页面</strong>
-        <span>
-          当前插件页运行在宿主 iframe 中，沙盒不允许跨页跳转。请从左侧插件菜单进入「旧版上游配置」，
-          或打开 <code>#/plugin-view/astrbot_plugin_multi_api_router/upstreams</code>。
-        </span>
-        <button class="button secondary small" type="button" id="legacy-notice-close">知道了</button>
-      </section>
       <section class="summary" aria-label="公共池摘要">
         <div><strong id="node-count">0</strong><span>公共池 API</span></div>
         <div><strong id="assigned-count">0</strong><span>已进组</span></div>
@@ -121,11 +112,14 @@
             <span>API Base</span>
             <input type="text" id="node-base-url" maxlength="2048" placeholder="https://api.example.com/v1" autocomplete="off" />
           </label>
-          <label class="field full">
-            <span>API Key</span>
-            <input type="password" id="node-api-key" maxlength="2048" autocomplete="off" placeholder="留空表示不修改" />
-            <small id="node-key-hint">编辑时显示掩码；不修改会沿用原 Key。</small>
-          </label>
+          <div class="field full">
+            <label for="node-api-key">API Key</label>
+            <div class="key-controls">
+              <input type="password" id="node-api-key" maxlength="2048" autocomplete="off" aria-describedby="node-key-hint" />
+              <button class="button secondary" type="button" id="node-key-toggle" aria-pressed="false" hidden>显示 Key</button>
+            </div>
+            <small id="node-key-hint">编辑时保留掩码即可沿用原 Key。</small>
+          </div>
           <label class="field full">
             <span>模型 ID</span>
             <div class="input-with-button">
@@ -146,10 +140,16 @@
           </div>
           <small id="node-capability-error" class="capability-error" role="status" hidden>聊天类 API 至少需要勾选文字、图像或音频之一。</small>
         </fieldset>
+        <label class="inline-check node-thinking" id="node-thinking-field">
+          <input type="checkbox" id="node-thinking" />
+          <span>启用思考能力</span>
+        </label>
         <p class="dialog-hint" id="node-provider-preview">Provider ID：保存后生成</p>
         </div>
         <div class="dialog-toast" role="status"></div>
         <div class="dialog-actions">
+          <button class="button danger" type="button" id="node-delete" hidden>删除 API</button>
+          <span class="spacer"></span>
           <button class="button secondary" type="button" id="node-cancel">取消</button>
           <button class="button" type="submit" id="node-save">保存到公共池</button>
         </div>
@@ -326,6 +326,6 @@
       <span id="save-bar-text">更改已自动保存并生效</span>
       <button class="button secondary small" type="button" id="save-bar-dismiss">知道了</button>
     </div>
-    <script type="module" src="./app.js?v=2.0.0"></script>
+    <script type="module" src="./app.js?v=2.0.1"></script>
   </body>
 </html>

@@ -254,8 +254,7 @@ def legacy_node(slot: int, raw: Mapping) -> dict:
     )
     capabilities = legacy_capability_flags(raw)
     extra_body = _parse_extra_body(raw)
-    if "enable_thinking" not in raw and isinstance(raw.get("extra_body"), str):
-        extra_body.pop("enable_thinking", None)
+    enable_thinking = bool(raw.get("enable_thinking", extra_body.get("enable_thinking", False)))
     return {
         "id": f"api_upstream_{slot}",
         "name": name,
@@ -267,7 +266,7 @@ def legacy_node(slot: int, raw: Mapping) -> dict:
         "enabled": _raw_complete(raw),
         "legacy_slot": slot,
         "extra_body": extra_body,
-        "enable_thinking": bool(raw.get("enable_thinking", False)),
+        "enable_thinking": enable_thinking,
     }
 
 

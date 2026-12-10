@@ -11,6 +11,9 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect, sync_playwright
 
 
+PLUGIN = "astrbot_plugin_multi_api_router"
+
+
 class ModelsFixture(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/ok/v1/models":
@@ -92,6 +95,61 @@ def check_actions(page, frame, open_node):
     expect(frame.locator("#toast")).to_have_text("API 已加入公共池；未自动加入任何组")
     expect(frame.locator("#save-bar")).to_be_visible()
 
+    frame.locator("#public-list [data-node-id=api_upstream_2] [data-action=edit]").click()
+    key = frame.locator("#node-api-key")
+    masked = key.input_value()
+    assert "****" in masked
+    key_toggle = frame.locator("#node-key-toggle")
+    page.route("**/pool/node/reveal", lambda route: route.fulfill(json={"api_key": "fixture-revealed-key"}))
+    key_toggle.click()
+    expect(key).to_have_attribute("type", "text")
+    expect(key).to_have_value("fixture-revealed-key")
+    key_toggle.click()
+    expect(key).to_have_attribute("type", "password")
+    expect(key).to_have_value(masked)
+    key_toggle.click()
+    expect(key).to_have_value("fixture-revealed-key")
+    frame.locator("#node-thinking").check()
+    with page.expect_request("**/pool/node/save") as saved:
+        frame.locator("#node-save").click()
+    assert saved.value.post_data_json["api_key"] == masked
+    assert saved.value.post_data_json["enable_thinking"] is True
+    expect(dialog).to_be_hidden()
+    expect(key).to_have_value("")
+
+    frame.locator("#public-list [data-node-id=api_upstream_2] [data-action=edit]").click()
+    key.fill("fixture-new-key")
+    with page.expect_request("**/pool/node/save") as replaced:
+        frame.locator("#node-save").click()
+    assert replaced.value.post_data_json["api_key"] == "fixture-new-key"
+    expect(dialog).to_be_hidden()
+
+    frame.locator("#public-list [data-node-id=api_upstream_2] [data-action=edit]").click()
+    frame.locator("#node-delete").click()
+    confirm = frame.locator("#confirm-dialog")
+    expect(confirm.locator("#confirm-message")).to_contain_text("从公共池")
+    confirm.get_by_role("button", name="取消", exact=True).click()
+    expect(confirm).to_be_hidden()
+    expect(dialog).to_be_visible()
+    page.route("**/pool/node/delete", lambda route: send_error(route, "此 API 仍被其他插件使用"))
+    frame.locator("#node-delete").click()
+    with page.expect_request("**/pool/node/delete") as deleted:
+        confirm.get_by_role("button", name="确认删除").click()
+    assert deleted.value.post_data_json == {"id": "api_upstream_2"}
+    modal_feedback(dialog, "此 API 仍被其他插件使用", error=True)
+    page.unroute("**/pool/node/delete")
+    # Mock the server response after deletion to ensure the editor closes and the list updates.
+    verdict = page.request.get(page.url.split("#", 1)[0] + f"api/plug/{PLUGIN}/pool").json()
+    verdict["nodes"] = [node for node in verdict["nodes"] if node["id"] != "api_upstream_2"]
+    page.route("**/pool/node/delete", lambda route: route.fulfill(json=verdict))
+    frame.locator("#node-delete").click()
+    confirm.get_by_role("button", name="确认删除").click()
+    expect(dialog).to_be_hidden()
+    expect(frame.locator("#public-list > [data-node-id=api_upstream_2]")).to_have_count(0)
+    expect(frame.locator("#toast")).to_have_text("API 已删除")
+    frame.locator("#refresh-button").click()
+    expect(frame.locator("#public-list > [data-node-id=api_upstream_2]")).to_have_count(1)
+
     pending = []
     page.route("**/pool/node/test", lambda route: pending.append(route))
 
@@ -155,6 +213,7 @@ def main():
             browser = pw.chromium.launch(channel="chrome", headless=True)
             page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
             page.set_default_timeout(7000)
+            page.clock.install()
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(root, wait_until="domcontentloaded")
@@ -162,7 +221,7 @@ def main():
             page.locator("input[type=password]").fill(login["Password"])
             page.get_by_role("button", name="登录", exact=True).click()
             page.wait_for_url(lambda url: "#/auth/login" not in url)
-            plugin_page = root + "#/plugin-view/astrbot_plugin_multi_api_router/router_pool"
+            plugin_page = root + f"#/plugin-view/{PLUGIN}/router_pool"
             page.goto(plugin_page, wait_until="domcontentloaded")
             notice = page.get_by_role("dialog").filter(has_text="首次提示")
             iframe = page.locator("iframe.plugin-view-frame")
@@ -177,10 +236,31 @@ def main():
                 expect(notice).to_be_hidden()
             sandbox = iframe.get_attribute("sandbox")
             assert sandbox is not None and "allow-same-origin" not in sandbox.split(), sandbox
+            nav = page.locator(f'a[href="#/plugin-view/{PLUGIN}/router_pool"]')
+            expect(nav).to_contain_text("多 API 模型路由")
+            expect(page.locator(f'a[href="#/plugin-view/{PLUGIN}/upstreams"]')).to_have_count(0)
+            expect(frame.get_by_role("heading", name="多 API 模型路由")).to_be_visible()
+            expect(frame.get_by_role("button", name="旧版上游配置")).to_have_count(0)
+            plugins = page.request.get(root + f"api/v1/plugins?name={PLUGIN}").json()["data"]
+            detail, = plugins
+            assert detail["pages"] == ["router_pool"], detail.get("pages")
+            assert detail["views"][0]["title"] == detail["display_name"] == "多 API 模型路由"
+            old_view = page.request.get(root + f"api/v1/plugins/{PLUGIN}/views/upstreams").json()
+            assert old_view.get("status") == "error", old_view.get("status")
+            if args.screenshots:
+                page.screenshot(path=args.screenshots / "unified-sidebar.png")
 
             def capture(name):
                 if args.screenshots:
                     iframe.screenshot(path=args.screenshots / f"{name}.png")
+
+            capture("unified-console")
+            page.route("**/pool/health", lambda route: route.fulfill(json={
+                "health": {"api_upstream_2": {"ok": True, "latency_ms": 7, "checked_at": 4_000_000_000}},
+            }))
+            page.clock.fast_forward(30_000)
+            expect(frame.locator("#public-list > [data-node-id=api_upstream_2] .health-line")).to_contain_text("正常 · 7ms")
+            page.unroute("**/pool/health")
 
             def open_node():
                 frame.locator("#new-node-button").click()

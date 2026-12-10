@@ -7,10 +7,10 @@ desc: >-
   未命中时使用组内默认 API。也可把单个 API 直接交给其他插件调用。
   从旧版升级时自动迁移 API 与默认组，保留已有的 Provider ID。
 help: >-
-  前往「插件页面 → 多 API 模型路由 → 公共池与路由组」，
+  前往「插件页面 → 多 API 模型路由」，
   保存 API 后按需加入路由组，再在 AstrBot 或其他插件里选择对应 Provider。
   指令：/模型路由状态、/模型路由检测、/模型路由绑定预览、/模型路由恢复绑定。
-version: 2.0.0
+version: 2.0.1
 author: AKIhunter
 repo: https://github.com/AKIhunter/astrbot_plugin_multi_api_router
 astrbot_version: ">=4.29.0"
@@ -21,9 +21,6 @@ tags:
   - Provider
   - WebUI
 views:
-  - name: upstreams
-    title: 多 API 模型路由
-    description: 管理上游、优先级与健康检查结果
   - name: router_pool
-    title: 公共池与路由组
+    title: 多 API 模型路由
     description: 公共 API 池、路由组策略、时段组配置与 Provider ID

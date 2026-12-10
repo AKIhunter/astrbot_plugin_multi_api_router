@@ -69,6 +69,7 @@ test("shared health helper renders unknown, green and red states", () => {
   assert.equal(timeout.detail, "请求超时");
   const empty = healthState({ ok: false, status: "响应为空", http_status: 200 });
   assert.equal(empty.detail, "响应为空");
+  assert.equal(healthState({ ok: false, disposition: "not_an_error" }).label, "未判定");
 });
 
 test("API cards use alias/model/base URL hierarchy", () => {
