@@ -571,6 +571,14 @@ class PoolRegistrationTests(unittest.IsolatedAsyncioTestCase):
             "multi_api_router:upstream_2",
         }
         self.assertEqual(set(manager.inst_map), expected)
+        public_ids = expected - {
+            router_module.PROVIDER_TYPE, "multi_api_router:upstream_1", "multi_api_router:upstream_2",
+        }
+        self.assertEqual({entry["id"] for entry in manager.providers_config}, public_ids)
+        self.assertEqual({inst.meta().id for inst in manager.provider_insts}, public_ids)
+        standalone = manager.inst_map["multi_api_router:api_upstream_1"]
+        self.assertEqual(standalone.router_mode, "standalone")
+        self.assertEqual(standalone.provider_config["upstream_slot"], 1)
         self.assertEqual(plugin.router.router_mode, "group")
         self.assertEqual(plugin.router.group_id, "group_1")
         self.assertEqual(
@@ -599,6 +607,43 @@ class PoolRegistrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(plugin.router.per_try_timeout_seconds, 45)
         self.assertEqual(plugin.router.total_budget_seconds, 100)
         self.assertEqual(plugin.router.group_max_attempts, 8)
+
+    async def test_hot_reload_removes_previous_module_instances_from_picker(self):
+        plugin, manager = self.build_plugin(make_model(group_members(1, 2)))
+
+        class PreviousRouterProvider:
+            def __init__(self, provider_id):
+                self.provider_config = {"id": provider_id, "type": "multi_api_router"}
+
+            def meta(self):
+                return types.SimpleNamespace(id=self.provider_config["id"])
+
+        old_id = "multi_api_router:upstream_1"
+        old = PreviousRouterProvider(old_id)
+        old_default = PreviousRouterProvider("multi_api_router")
+        native = types.SimpleNamespace(provider_config={"id": "native", "type": "openai_chat_completion"})
+        # 旧模块的实例和重复引用可能只残留在插件的下拉数据源中。
+        manager.inst_map.update({old_id: old, "native": native})
+        manager.provider_insts.extend([old, native, old_default, old])
+        manager.curr_provider_inst = old_default
+
+        with patch.object(plugin, "_close_router_instance", new_callable=AsyncMock) as close:
+            await plugin._install_router_providers()
+        self.assertEqual(set(manager.inst_map) - {"native"}, {
+            old_id, "multi_api_router", "multi_api_router:upstream_2",
+            "multi_api_router:group_1", "multi_api_router:api_upstream_1",
+            "multi_api_router:api_upstream_2",
+        })
+        self.assertCountEqual([inst.provider_config["id"] for inst in manager.provider_insts], [
+            "native", "multi_api_router:group_1",
+            "multi_api_router:api_upstream_1", "multi_api_router:api_upstream_2",
+        ])
+        self.assertIs(manager.inst_map["native"], native)
+        self.assertIs(manager.curr_provider_inst, manager.inst_map["multi_api_router"])
+        self.assertIsNot(manager.inst_map[old_id], old)
+        close.assert_any_await(old)
+        close.assert_any_await(old_default)
+        self.assertEqual(close.await_count, 2)
 
 
 class StandaloneProviderTests(unittest.IsolatedAsyncioTestCase):

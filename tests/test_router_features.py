@@ -1187,8 +1187,18 @@ class ProviderRegistrationTests(unittest.IsolatedAsyncioTestCase):
         manager = types.SimpleNamespace(
             inst_map={},
             provider_insts=[],
-            providers_config=[],
-            provider_sources_config=[],
+            providers_config=[
+                {"id": "native", "type": "openai_chat_completion"},
+                {"id": "multi_api_router", "type": router_module.PROVIDER_TYPE},
+                {"id": "multi_api_router:upstream_1", "type": router_module.PROVIDER_TYPE},
+                {"id": "multi_api_router:api_upstream_1", "type": router_module.PROVIDER_TYPE},
+                {"id": "multi_api_router:api_upstream_1", "type": router_module.PROVIDER_TYPE},
+            ],
+            provider_sources_config=[
+                {"id": "旧入口", "type": router_module.PROVIDER_TYPE},
+                {"id": "旧指定上游", "type": router_module.PROVIDER_TYPE},
+            ],
+            curr_provider_inst=None,
         )
 
         def register_provider(provider):
@@ -1237,17 +1247,35 @@ class ProviderRegistrationTests(unittest.IsolatedAsyncioTestCase):
             source_ids = {
                 row["id"] for row in manager.provider_sources_config
             }
-            self.assertEqual(len(source_ids), 6)
+            self.assertEqual(len(source_ids), 3)
+            self.assertNotIn("旧入口", source_ids)
+            self.assertNotIn("旧指定上游", source_ids)
+            public_ids = {
+                "multi_api_router:group_1",
+                "multi_api_router:api_upstream_1",
+                "multi_api_router:api_upstream_2",
+            }
+            self.assertCountEqual(
+                [row["id"] for row in manager.providers_config], public_ids | {"native"}
+            )
+            self.assertCountEqual(
+                [inst.meta().id for inst in manager.provider_insts], public_ids
+            )
             self.assertTrue(all(
                 row["provider_source_id"] in source_ids
                 for row in manager.providers_config
+                if row["type"] == router_module.PROVIDER_TYPE
             ))
             # 保存后的热重载不能累加重复 source 或改变现有名称。
+            manager.curr_provider_inst = manager.inst_map["multi_api_router:upstream_1"]
+            old_current = manager.curr_provider_inst
             await plugin._install_router_providers()
+            self.assertIs(manager.curr_provider_inst, manager.inst_map["multi_api_router:upstream_1"])
+            self.assertIsNot(manager.curr_provider_inst, old_current)
             self.assertEqual(
                 {row["id"] for row in manager.provider_sources_config}, source_ids
             )
-            self.assertEqual(len(manager.provider_sources_config), 6)
+            self.assertEqual(len(manager.provider_sources_config), 3)
         finally:
             for provider in plugin._router_instances:
                 await plugin._close_router_instance(provider)
@@ -1291,10 +1319,9 @@ class ProviderRegistrationTests(unittest.IsolatedAsyncioTestCase):
                 {
                     f"{router_module.GROUP_PROVIDER_PREFIX}1",
                     f"{router_module.API_PROVIDER_PREFIX}upstream_1",
-                    pinned_id,
                 },
             )
-            self.assertEqual(len(manager.provider_sources_config), 3)
+            self.assertEqual(len(manager.provider_sources_config), 2)
 
             # 子 Provider 仍可被直接点名调用。
             pinned = manager.inst_map[pinned_id]
@@ -1369,6 +1396,16 @@ class ProviderRegistrationTests(unittest.IsolatedAsyncioTestCase):
             try:
                 await plugin._install_router_providers()
                 self.assertIn(router_module.PROVIDER_TYPE, manager.inst_map)
+                await plugin._reconcile_auto_bindings()
+                self.assertEqual(target_config["SUMMARY_PROVIDER_ID"], "multi_api_router:group_1")
+                self.assertEqual(
+                    plugin._binding_state["bindings"]["astrbot_plugin_bilibili_ai_bot:SUMMARY_PROVIDER_ID"]["original"],
+                    "old-summary",
+                )
+                # 一个旧的手动绑定不是 Router 的自动绑定，不主动改写。
+                target_config["GENERATION_PROVIDER_ID"] = "multi_api_router:upstream_1"
+                await plugin._reconcile_auto_bindings()
+                self.assertEqual(target_config["GENERATION_PROVIDER_ID"], "multi_api_router:upstream_1")
 
                 plugin.config["enabled"] = False
                 await plugin._reload_router()

@@ -4,8 +4,8 @@
 
 # 多 API 模型路由
 
-[![AstrBot](https://img.shields.io/badge/AstrBot-4.29%2B-50bda3)](https://github.com/AstrBotDevs/AstrBot)
-![Version](https://img.shields.io/badge/Version-2.0.1-e9b949)
+[![AstrBot](https://img.shields.io/badge/AstrBot-4.29--4.31-50bda3)](https://github.com/AstrBotDevs/AstrBot)
+![Version](https://img.shields.io/badge/Version-2.0.2-e9b949)
 [![Stars](https://img.shields.io/github/stars/AKIhunter/astrbot_plugin_multi_api_router?style=flat&color=e9b949)](https://github.com/AKIhunter/astrbot_plugin_multi_api_router/stargazers)
 
 </div>
@@ -65,7 +65,7 @@ LivingEmotion & LivingHello 插件鱼群（QQ 群 991350637），验证：实现
 | `multi_api_router` | 兼容旧整体 ID，实际运行「默认路由」组。当旧整体开关关闭时，这个别名不注册 |
 | `multi_api_router:upstream_N` | 兼容旧指定上游 ID，只走原槽位，沿用旧超时、重试和输入输出预算；不会自动切换或回退 |
 
-同一条 API 可以同时有新旧两种直连 ID。已有任务可继续用 `:upstream_N`，需要由调用方自己管预算时再换为 `:api_upstream_N`。
+模型选择器只列新版组和散 API；同一条 API 不重复展示。已经保存的 `multi_api_router` 和 `:upstream_N` 仍可调用。重新选择时，请选新版组 `:group_N` 或散 API `:api_upstream_N`。
 
 ## ❓ 常见问题
 
@@ -82,7 +82,7 @@ LivingEmotion & LivingHello 插件鱼群（QQ 群 991350637），验证：实现
 
 > **升级前先备份。** 如果依赖旧版的主模型兜底，请在调用方显式配置回退，或把对应的聊天 API 加到默认组末尾。详细步骤见[升级、核对与回退指南](docs/upgrade-2.0.0.md)。
 
-插件声明支持 AstrBot **4.29.0 及以上**。本次从 1.3.11 升级、重启和回退使用的是 AstrBot **4.30.2**。
+插件声明支持 AstrBot **4.29.0 至 4.31.x**（`>=4.29.0,<4.32`），4.32 及以上暂不支持。本次从 1.3.11 升级、重启和回退使用的是 AstrBot **4.30.2**。
 
 ## 💬 使用指令
 
@@ -95,4 +95,4 @@ LivingEmotion & LivingHello 插件鱼群（QQ 群 991350637），验证：实现
 
 ## 📜 更新日志
 
-**2.0.1** 统一侧栏和控制台名称，移除旧页面，把 API 维护操作集中到公共池。[查看完整更新日志](CHANGELOG.md)。
+**2.0.2** 统一模型下拉入口，标题旁显示已安装的版本号。[查看完整更新日志](CHANGELOG.md)。

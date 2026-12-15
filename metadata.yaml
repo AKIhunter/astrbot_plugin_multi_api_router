@@ -10,10 +10,10 @@ help: >-
   前往「插件页面 → 多 API 模型路由」，
   保存 API 后按需加入路由组，再在 AstrBot 或其他插件里选择对应 Provider。
   指令：/模型路由状态、/模型路由检测、/模型路由绑定预览、/模型路由恢复绑定。
-version: 2.0.1
+version: 2.0.2
 author: AKIhunter
 repo: https://github.com/AKIhunter/astrbot_plugin_multi_api_router
-astrbot_version: ">=4.29.0"
+astrbot_version: ">=4.29.0,<4.32"
 social_link: https://github.com/AKIhunter
 tags:
   - 模型路由

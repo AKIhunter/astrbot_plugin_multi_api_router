@@ -47,8 +47,7 @@ except ImportError:
 
 PLUGIN_NAME = "astrbot_plugin_multi_api_router"
 PROVIDER_TYPE = "multi_api_router"
-# 「指定某个上游」模式在 AstrBot Provider 列表中的 ID 前缀，
-# 例如 multi_api_router:upstream_2。调用方按普通 Provider ID 选择即可。
+# 旧指定上游 ID 仅供已有绑定按 ID 调用，不再出现在选择列表。
 PINNED_PROVIDER_PREFIX = f"{PROVIDER_TYPE}:upstream_"
 # 新模型 Provider ID：group_<组号> 是路由组，api_<节点 ID> 是散节点。
 GROUP_PROVIDER_PREFIX = f"{PROVIDER_TYPE}:group_"
@@ -2689,7 +2688,7 @@ class MultiApiRouterProvider(Provider):
     PLUGIN_NAME,
     "AKIhunter",
     "集中管理 OpenAI 兼容 API，按优先级或时段为 AstrBot 分配模型",
-    "2.0.1",
+    "2.0.2",
 )
 class MultiApiRouterPlugin(Star):
     def __init__(self, context: Context, config: dict | None = None):
@@ -2699,7 +2698,7 @@ class MultiApiRouterPlugin(Star):
         self.router_model: dict = router_pool.empty_model()
         self._migration_report: dict = {}
         self._model_persist_enabled = True
-        # 所有向 AstrBot 注册的实例：整体路由 + 每个上游一个「指定上游」Provider。
+        # 同时跟踪公开 Provider 和只供旧绑定查找的兼容实例。
         self._router_instances: list[MultiApiRouterProvider] = []
         self._public_provider_configs: list[dict] = []
         self._binding_lock = asyncio.Lock()
@@ -2735,7 +2734,7 @@ class MultiApiRouterPlugin(Star):
             sum(1 for item in self._router_instances if item.pinned_slot),
         )
         self._log_legacy_retired_slots()
-        await self._verify_pinned_providers()
+        await self._verify_public_providers()
         self._start_auto_health_check()
 
     def _router_model_dir(self) -> Path:
@@ -2849,8 +2848,8 @@ class MultiApiRouterPlugin(Star):
             blocked or "无",
         )
 
-    async def _verify_pinned_providers(self) -> None:
-        """保留线上启动自检，补齐框架初始化阶段遗漏的指定上游。"""
+    async def _verify_public_providers(self) -> None:
+        """补齐框架初始化阶段遗漏的公开 Provider。"""
         try:
             manager = self.context.provider_manager
             entries = [
@@ -2862,7 +2861,7 @@ class MultiApiRouterPlugin(Star):
                 if item.get("id") and item.get("id") not in manager.inst_map
             ]
             logger.warning(
-                "[MultiApiRouter] 指定上游自检：配置 %d 个，已注册 %d 个，缺失 %s",
+                "[MultiApiRouter] 公开 Provider 自检：配置 %d 个，已注册 %d 个，缺失 %s",
                 len(entries), len(entries) - len(missing), missing or "无",
             )
             for provider_id in missing:
@@ -2982,13 +2981,26 @@ class MultiApiRouterPlugin(Star):
             for inst in self._router_instances
         } | {PROVIDER_TYPE}
 
+    @staticmethod
+    def _is_router_instance(inst: object) -> bool:
+        if isinstance(inst, MultiApiRouterProvider):
+            return True
+        # 宿主热重载会重新导入类，旧实例不能用 isinstance 识别。
+        config = getattr(inst, "provider_config", None)
+        if not isinstance(config, Mapping) or config.get("type") != PROVIDER_TYPE:
+            return False
+        provider_id = str(config.get("id") or "")
+        return provider_id == PROVIDER_TYPE or provider_id.startswith(
+            (PINNED_PROVIDER_PREFIX, GROUP_PROVIDER_PREFIX, API_PROVIDER_PREFIX)
+        )
+
     async def _install_router_providers(self) -> str:
         manager = self.context.provider_manager
         snapshot = (
             dict(manager.inst_map), list(manager.provider_insts),
             deepcopy(manager.providers_config), deepcopy(manager.provider_sources_config),
             self.router, list(self._router_instances),
-            list(self._public_provider_configs),
+            list(self._public_provider_configs), getattr(manager, "curr_provider_inst", None),
         )
         self._pending_router_instances = []
         try:
@@ -3003,14 +3015,16 @@ class MultiApiRouterPlugin(Star):
             self.router = snapshot[4]
             self._router_instances = snapshot[5]
             self._public_provider_configs = snapshot[6]
+            if hasattr(manager, "curr_provider_inst"):
+                manager.curr_provider_inst = snapshot[7]
             for inst in self._pending_router_instances:
                 await self._close_router_instance(inst)
             raise
         finally:
             self._pending_router_instances = []
         stale = list(snapshot[5])
-        for inst in snapshot[0].values():
-            if isinstance(inst, MultiApiRouterProvider) and inst not in stale:
+        for inst in (*snapshot[0].values(), *snapshot[1], snapshot[7]):
+            if self._is_router_instance(inst) and inst not in stale:
                 stale.append(inst)
         if snapshot[4] is not None and snapshot[4] not in stale:
             stale.append(snapshot[4])
@@ -3054,12 +3068,13 @@ class MultiApiRouterPlugin(Star):
         return flags
 
     async def _replace_router_providers(self) -> str:
-        """注册默认组别名、路由组、散节点和旧指定上游 Provider。"""
+        """公开新版组与散节点，单独保留旧 ID 的运行时查找。"""
         provider_manager = self.context.provider_manager
         # 先清理上一轮（热重载/插件重载）遗留的本插件实例。
         stale_instances = list(self._router_instances)
-        for pid, inst in list(provider_manager.inst_map.items()):
-            if isinstance(inst, MultiApiRouterProvider) and inst not in stale_instances:
+        current = getattr(provider_manager, "curr_provider_inst", None)
+        for inst in (*provider_manager.inst_map.values(), *provider_manager.provider_insts, current):
+            if self._is_router_instance(inst) and inst not in stale_instances:
                 stale_instances.append(inst)
         self._ensure_router_model()
         model = self.router_model
@@ -3099,34 +3114,20 @@ class MultiApiRouterPlugin(Star):
         router.fallback_resolver = None
         router.fallback_to_main = False
         router_enabled = bool(self.config.get("enabled", True))
-        instances = [router] if router_enabled else []
+        router.provider_config["modalities"] = _modalities_of(self._group_capabilities(default, model))
+        compatibility = [router] if router_enabled else []
+        instances = []
         # 保留线上 source 名称映射，重载时排除本插件旧 source，避免追加后缀。
         used_source_ids = {
             str(item.get("id") or "") for item in provider_manager.providers_config
-            if isinstance(item, dict)
+            if isinstance(item, dict) and item.get("type") != PROVIDER_TYPE
         }
         used_source_ids |= {
             str(item.get("id") or "") for item in provider_manager.provider_sources_config
             if isinstance(item, dict) and item.get("type") != PROVIDER_TYPE
         }
         entries = []
-        alias_label = f"{default.get('name') or router_pool.DEFAULT_GROUP_NAME}（旧入口）"
-        if router_enabled:
-            entries.append(
-                self._provider_entry(
-                    provider_id,
-                    "automatic",
-                    display_name=alias_label,
-                    provider_source_id=self._provider_source_id(
-                        alias_label, 0, used_source_ids
-                    ),
-                    capabilities=self._group_capabilities(default, model),
-                    router_mode=ROUTER_MODE_GROUP,
-                    group_id=str(default.get("id") or ""),
-                )
-            )
-
-        # 每个路由组都注册独立 Provider；默认组同时由 multi_api_router 别名暴露。
+        # 每个路由组只公开一个 Provider（包括默认组）。
         for group in model.get("groups") or []:
             if not isinstance(group, Mapping):
                 continue
@@ -3138,7 +3139,7 @@ class MultiApiRouterPlugin(Star):
                 "group_id": group_id,
                 "router_model": deepcopy(model),
                 "display_name": str(group.get("name") or group_id),
-                "parent_provider_id": provider_id,
+                "parent_provider_id": "",
             })
             group_config["id"] = group_provider
             group_instance = MultiApiRouterProvider(group_config)
@@ -3177,28 +3178,33 @@ class MultiApiRouterPlugin(Star):
                 continue
             node_id = str(node.get("id") or "")
             node_provider = router_pool.node_provider_id(node)
+            slot = int(node.get("legacy_slot") or 0)
             node_config = dict(self.config)
             node_config.update({
                 "router_mode": ROUTER_MODE_STANDALONE,
                 "node_id": node_id,
                 "router_model": deepcopy(model),
                 "display_name": str(node.get("name") or node_id),
-                "parent_provider_id": provider_id,
+                "parent_provider_id": "",
             })
             node_config["id"] = node_provider
             node_instance = MultiApiRouterProvider(node_config)
             self._pending_router_instances.append(node_instance)
             node_instance.fallback_resolver = None
             node_instance.fallback_to_main = False
+            if slot:
+                # 宿主插件据此把该条目识别为锁定单 API；模式仍是新版 standalone。
+                node_instance.provider_config["upstream_slot"] = slot
             instances.append(node_instance)
             label = str(node.get("name") or node_id)
             entries.append(
                 self._provider_entry(
                     node_provider,
                     str(node.get("model") or "automatic"),
+                    slot=slot,
                     display_name=label,
                     provider_source_id=self._provider_source_id(
-                        label, int(node.get("legacy_slot") or 0), used_source_ids
+                        label, slot, used_source_ids
                     ),
                     capabilities=self._node_capabilities(node),
                     router_mode=ROUTER_MODE_STANDALONE,
@@ -3235,28 +3241,10 @@ class MultiApiRouterPlugin(Star):
             pinned.health_recorder = self._record_health_success
             # 指定上游模式不自动降级，也不回退主模型。
             pinned.fallback_resolver = None
-            instances.append(pinned)
-            pinned_label = pinned_config["display_name"]
-            entries.append(
-                self._provider_entry(
-                    pinned_id,
-                    pinned.meta().model or str(raw.get("model") or ""),
-                    slot,
-                    pinned_label,
-                    provider_id,
-                    self._provider_source_id(
-                        pinned_label, slot, used_source_ids
-                    ),
-                    MultiApiRouterProvider._capability_flags(dict(raw)),
-                )
+            pinned.provider_config["modalities"] = _modalities_of(
+                MultiApiRouterProvider._capability_flags(dict(raw))
             )
-
-        # 默认组别名只声明默认组成员的能力并集；其它组不把自己的模态
-        # 带到旧入口，避免核心在进入路由前错误保留/剥离图片。
-        if router_enabled and entries:
-            entries[0]["modalities"] = _modalities_of(
-                self._group_capabilities(default, model)
-            )
+            compatibility.append(pinned)
 
         # 启动自检：宿主只落 WARNING 级日志，这里把实际写入的 modalities 打出来，
         # 便于排查「图片为什么没发到上游」这类问题。
@@ -3270,29 +3258,44 @@ class MultiApiRouterPlugin(Star):
             ),
         )
 
+        # 不覆盖恰好与新版 ID 同名的其他 Provider。
+        for inst in (*instances, *compatibility):
+            instance_id = inst.meta().id
+            active = provider_manager.inst_map.get(instance_id)
+            if active is not None and active not in stale_instances:
+                raise RuntimeError(f"Provider ID {instance_id} 已被其他类型占用。")
+
         # 所有实例准备完成后再替换；这段不 await，避免暴露半个注册表。
         for existing in stale_instances:
-            if existing in provider_manager.provider_insts:
+            while existing in provider_manager.provider_insts:
                 provider_manager.provider_insts.remove(existing)
             existing_id = existing.meta().id
             if provider_manager.inst_map.get(existing_id) is existing:
                 del provider_manager.inst_map[existing_id]
-        for inst in instances:
+        for inst, entry in zip(instances, entries, strict=True):
+            inst.provider_config["modalities"] = entry["modalities"]
             self.context.register_provider(inst)
             provider_manager.inst_map[inst.meta().id] = inst
-        self._router_instances = instances
+        for inst in compatibility:
+            provider_manager.inst_map[inst.meta().id] = inst
+        if hasattr(provider_manager, "curr_provider_inst") and current in stale_instances:
+            provider_manager.curr_provider_inst = provider_manager.inst_map.get(current.meta().id)
+        self._router_instances = instances + compatibility
         self.router = router
 
         # 把条目注入 AstrBot 的 provider 列表，控制台与模型选择器立刻可见。
         # 只改内存列表，不写 cmd_config.json，避免核心启动顺序造成的重复加载。
         desired_ids = {item["id"] for item in entries}
         # 清理已停用上游遗留的条目（仅限本插件类型的条目）。
+        seen_ids: set[str] = set()
         for item in list(provider_manager.providers_config):
             if not isinstance(item, dict):
                 continue
             item_id = str(item.get("id") or "")
-            if item.get("type") == PROVIDER_TYPE and item_id not in desired_ids:
-                provider_manager.providers_config.remove(item)
+            if item.get("type") == PROVIDER_TYPE:
+                if item_id not in desired_ids or item_id in seen_ids:
+                    provider_manager.providers_config.remove(item)
+                seen_ids.add(item_id)
         # 已存在的条目就地更新，保证停用/改名/换模型后控制台显示同步。
         existing_items = {
             str(item.get("id")): item
@@ -3304,6 +3307,9 @@ class MultiApiRouterPlugin(Star):
             if current is None:
                 provider_manager.providers_config.append(entry)
             else:
+                if current.get("type") != PROVIDER_TYPE:
+                    raise RuntimeError(f"Provider ID {entry['id']} 已被其他类型占用。")
+                current.clear()
                 current.update(entry)
         # AstrBot 4.29 的 Provider/source 双层引用只在内存中同步。
         desired_source_ids = {
@@ -3315,12 +3321,13 @@ class MultiApiRouterPlugin(Star):
             str(item.get("id") or "") for item in source_items
             if isinstance(item, dict) and item.get("type") == PROVIDER_TYPE
         }
+        seen_source_ids: set[str] = set()
         for item in list(source_items):
-            if (
-                isinstance(item, dict) and item.get("type") == PROVIDER_TYPE
-                and str(item.get("id") or "") not in desired_source_ids
-            ):
-                source_items.remove(item)
+            if isinstance(item, dict) and item.get("type") == PROVIDER_TYPE:
+                source_id = str(item.get("id") or "")
+                if source_id not in desired_source_ids or source_id in seen_source_ids:
+                    source_items.remove(item)
+                seen_source_ids.add(source_id)
         existing_sources = {
             str(item.get("id") or ""): item for item in source_items if isinstance(item, dict)
         }
@@ -3346,6 +3353,7 @@ class MultiApiRouterPlugin(Star):
             if current_source is None:
                 source_items.append(payload)
             else:
+                current_source.clear()
                 current_source.update(payload)
         default_config = getattr(
             getattr(provider_manager, "acm", None), "confs", {}
@@ -3556,6 +3564,10 @@ class MultiApiRouterPlugin(Star):
         require_ready = self.config.get("auto_bind_require_ready_upstream", True)
         return not require_ready or bool(self.router and self.router.upstreams)
 
+    def _auto_bind_provider_id(self) -> str:
+        group = router_pool.default_group(self._ensure_router_model())
+        return router_pool.group_provider_id(group) if group else ""
+
     @staticmethod
     def _find_plugin_metadata(plugin_name: str) -> StarMetadata | None:
         for metadata in star_map.values():
@@ -3743,8 +3755,7 @@ class MultiApiRouterPlugin(Star):
     async def _reconcile_auto_bindings(self) -> None:
         async with self._binding_lock:
             if not self.config.get("enabled", True):
-                # 父节点撤回时必须回退裸 multi_api_router 绑定，
-                # 否则 BiliBot / memewiki 会指向一个不存在的 Provider。
+                # 停用 Router 管理的自动绑定时恢复原选择。
                 self._binding_messages = await self._restore_auto_bindings()
                 return
             if not self.config.get("auto_bind_enabled", True):
@@ -3756,7 +3767,7 @@ class MultiApiRouterPlugin(Star):
                     "自动绑定等待中：至少配置并启用一个完整上游后才会应用。"
                 ]
                 return
-            provider_id = self.router.meta().id if self.router else "multi_api_router"
+            provider_id = self._auto_bind_provider_id()
             messages: list[str] = []
             for plugin_name in AUTO_BIND_TARGETS:
                 metadata = self._find_plugin_metadata(plugin_name)
@@ -3784,7 +3795,7 @@ class MultiApiRouterPlugin(Star):
         if metadata.name not in AUTO_BIND_TARGETS:
             return
         async with self._binding_lock:
-            provider_id = self.router.meta().id if self.router else "multi_api_router"
+            provider_id = self._auto_bind_provider_id()
             self._binding_messages.extend(
                 await self._apply_metadata_bindings(metadata, provider_id)
             )
@@ -4691,6 +4702,7 @@ class MultiApiRouterPlugin(Star):
             if isinstance(item, Mapping)
         }
         return {
+            "plugin_version": getattr(star_map.get(__name__), "version", "") or "",
             "schema_version": model.get("schema_version"),
             "migration_version": model.get("migration_version"),
             "default_group_id": model.get("default_group_id"),
@@ -5639,8 +5651,7 @@ class MultiApiRouterPlugin(Star):
     async def _reload_router(self) -> None:
         """配置变更后热重载：与冷启动一致，按总开关决定父节点是否注册。
 
-        子 Provider 始终重建；关闭自动路由时撤掉父节点并回退被自动写入的
-        裸 multi_api_router 绑定，保证热重载与重启后的行为完全相同。
+        关闭总开关时撤掉旧默认入口，并恢复 Router 管理的自动绑定。
         """
         self._refresh_router_model(
             persist=bool(getattr(self, "_model_persist_enabled", False))
@@ -5973,7 +5984,7 @@ class MultiApiRouterPlugin(Star):
             metadata = self._find_plugin_metadata(plugin_name)
             if metadata is not None:
                 lines.extend(
-                    self._preview_metadata(metadata, self.router.meta().id)
+                    self._preview_metadata(metadata, self._auto_bind_provider_id())
                 )
         yield event.plain_result("\n".join(lines))
 
@@ -5998,17 +6009,23 @@ class MultiApiRouterPlugin(Star):
             return
         provider_manager = self.context.provider_manager
         provider_insts = provider_manager.provider_insts
-        # 移除整体与所有指定上游 Provider，避免热重载后残留。
-        for inst in self._router_instances:
+        # 清理新版 Provider 和兼容实例。总开关关闭时，仅 self.router 持有旧默认入口。
+        instances = list(self._router_instances)
+        if self.router not in instances:
+            instances.append(self.router)
+        for inst in instances:
             if inst in provider_insts:
                 provider_insts.remove(inst)
             inst_id = inst.meta().id
             if provider_manager.inst_map.get(inst_id) is inst:
                 del provider_manager.inst_map[inst_id]
+            if getattr(provider_manager, "curr_provider_inst", None) is inst:
+                provider_manager.curr_provider_inst = None
             await self._close_router_instance(inst)
         self._router_instances = []
         # 按 id 清理注入的 Provider 条目，避免重载后控制台残留幽灵项。
         public_ids = {str(entry.get("id") or "") for entry in self._public_provider_configs}
+        source_ids = {entry.get("provider_source_id") for entry in self._public_provider_configs}
         for item in list(provider_manager.providers_config):
             if not isinstance(item, dict):
                 continue
@@ -6017,5 +6034,10 @@ class MultiApiRouterPlugin(Star):
                 and str(item.get("id") or "") in public_ids
             ):
                 provider_manager.providers_config.remove(item)
+        provider_manager.provider_sources_config[:] = [
+            item for item in provider_manager.provider_sources_config
+            if not isinstance(item, dict) or item.get("type") != PROVIDER_TYPE
+            or item.get("id") not in source_ids
+        ]
         self._public_provider_configs = []
         self.router = None

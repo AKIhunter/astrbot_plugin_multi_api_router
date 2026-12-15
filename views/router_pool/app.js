@@ -1,4 +1,4 @@
-import { createVisibilityPoller, mergeHealthResults } from "./health_refresh.js?v=2.0.1";
+import { createVisibilityPoller, mergeHealthResults } from "./health_refresh.js?v=2.0.2";
 
 const bridge = window.AstrBotPluginView || window.AstrBotPluginPage;
 
@@ -273,6 +273,10 @@ async function load() {
 }
 
 function renderAll() {
+  const version = String(state.plugin_version || "").trim();
+  const badge = $("#plugin-version");
+  badge.textContent = version ? `v${version.replace(/^v/i, "")}` : "";
+  badge.hidden = !version;
   $("#node-count").textContent = state.stats.node_count ?? state.nodes.length;
   $("#assigned-count").textContent = state.stats.assigned_count ?? 0;
   $("#group-count").textContent = state.stats.group_count ?? state.groups.length;

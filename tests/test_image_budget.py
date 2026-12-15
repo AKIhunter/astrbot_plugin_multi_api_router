@@ -154,7 +154,13 @@ class HistoryImageTests(unittest.TestCase):
         self.assertEqual(stats["summarized"], 0)
 
     def test_native_checkpoint_and_no_save_preserved(self):
-        from astrbot.core.agent.message import Message, CheckpointData
+        from astrbot.core.agent.message import Message
+
+        # AstrBot 4.30.2 移除了 CheckpointData；本用例只验证压缩时私有属性不丢失。
+        class CheckpointData:
+            def __init__(self, id):
+                self.id = id
+
         original = [Message.model_validate(m) for m in self.history()]
         original[0]._no_save = True
         original[0]._checkpoint_after = CheckpointData(id="offline-fixture")

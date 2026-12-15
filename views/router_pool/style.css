@@ -54,6 +54,16 @@ code {
 }
 
 h1 { margin: 0; font-size: clamp(24px, 3vw, 34px); }
+.topbar-title { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.plugin-version {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font: 12px/1.5 ui-monospace, Menlo, monospace;
+  overflow-wrap: anywhere;
+}
 .subtitle { margin: 6px 0 0; color: var(--muted); }
 .topbar-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 
