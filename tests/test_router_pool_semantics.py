@@ -647,10 +647,22 @@ class PoolRegistrationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class StandaloneProviderTests(unittest.IsolatedAsyncioTestCase):
-    def build_provider(self, *, enabled=False, seconds=600, extra_body=None):
+    def build_provider(
+        self,
+        *,
+        enabled=False,
+        seconds=600,
+        extra_body=None,
+        reasoning_effort=None,
+        enable_thinking=None,
+    ):
         model = make_model([])
         if extra_body is not None:
             model["nodes"][0]["extra_body"] = extra_body
+        if reasoning_effort is not None:
+            model["nodes"][0]["reasoning_effort"] = reasoning_effort
+        if enable_thinking is not None:
+            model["nodes"][0]["enable_thinking"] = enable_thinking
         config = {
             "id": "multi_api_router:api_upstream_1",
             "router_mode": "standalone",
@@ -690,6 +702,35 @@ class StandaloneProviderTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(TimeoutError):
             await provider.text_chat(prompt="hello")
         self.assertEqual(calls, ["api_upstream_1"])
+
+    async def test_standalone_reasoning_effort_is_forwarded_only_when_selected(self):
+        provider = self.build_provider(
+            reasoning_effort="high", enable_thinking=True,
+        )
+        self.assertEqual(
+            provider.upstreams[0].client.provider_config["custom_extra_body"],
+            {"enable_thinking": True, "reasoning_effort": "high"},
+        )
+        provider = self.build_provider(
+            extra_body={"reasoning_effort": "low"}, reasoning_effort="medium",
+        )
+        self.assertEqual(
+            provider.upstreams[0].client.provider_config["custom_extra_body"],
+            {"enable_thinking": False, "reasoning_effort": "medium"},
+        )
+        for value in ("", None, "max"):
+            with self.subTest(value=value):
+                provider = self.build_provider(reasoning_effort=value)
+                self.assertNotIn(
+                    "reasoning_effort",
+                    provider.upstreams[0].client.provider_config["custom_extra_body"],
+                )
+        # 节点未设置时保留旧 extra_body 自定义参数，行为不变。
+        provider = self.build_provider(extra_body={"reasoning_effort": "low"})
+        self.assertEqual(
+            provider.upstreams[0].client.provider_config["custom_extra_body"],
+            {"enable_thinking": False, "reasoning_effort": "low"},
+        )
 
     async def test_standalone_only_passes_limits_supplied_by_caller(self):
         provider = self.build_provider(extra_body={

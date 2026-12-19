@@ -1031,6 +1031,9 @@ class MultiApiRouterProvider(Provider):
         for field in ("max_tokens", "max_completion_tokens"):
             extra_body.pop(field, None)
         extra_body["enable_thinking"] = bool(node.get("enable_thinking", False))
+        reasoning_effort = self._reasoning_effort_value(node)
+        if reasoning_effort:
+            extra_body["reasoning_effort"] = reasoning_effort
         return ProviderOpenAIOfficial(
             {
                 "id": f"{PROVIDER_TYPE}:{node.get('id')}",
@@ -1223,6 +1226,13 @@ class MultiApiRouterProvider(Provider):
         return False
 
     @staticmethod
+    def _reasoning_effort_value(raw: Mapping) -> str:
+        """读取节点思考强度；留空或未知值不往请求体写入该字段。"""
+        if not isinstance(raw, Mapping):
+            return ""
+        return router_pool.normalize_reasoning_effort(raw.get("reasoning_effort"))
+
+    @staticmethod
     def _api_type(raw: dict) -> str:
         """旧配置没有 api_type 时按聊天 API 兼容。"""
         if not isinstance(raw, dict):
@@ -1334,6 +1344,9 @@ class MultiApiRouterProvider(Provider):
                 extra_body = {}
             # 思考开关给常见推理模型使用；旧的 extra_body 会继续保留，其它参数不受影响。
             extra_body["enable_thinking"] = self._enable_thinking_value(raw, extra_body)
+            reasoning_effort = self._reasoning_effort_value(raw)
+            if reasoning_effort:
+                extra_body["reasoning_effort"] = reasoning_effort
             client = ProviderOpenAIOfficial(
                 {
                     "id": f"{self.meta().id}:{index}",
@@ -2688,7 +2701,7 @@ class MultiApiRouterProvider(Provider):
     PLUGIN_NAME,
     "AKIhunter",
     "集中管理 OpenAI 兼容 API，按优先级或时段为 AstrBot 分配模型",
-    "2.0.2",
+    "2.0.3",
 )
 class MultiApiRouterPlugin(Star):
     def __init__(self, context: Context, config: dict | None = None):
@@ -4097,6 +4110,7 @@ class MultiApiRouterPlugin(Star):
             "capability_label": _capability_text(capabilities),
             "modalities": _modalities_of(capabilities),
             "enable_thinking": MultiApiRouterProvider._enable_thinking_value(raw),
+            "reasoning_effort": MultiApiRouterProvider._reasoning_effort_value(raw),
             "checking": slot in self._health_inflight,
             "provider_id": self._pinned_provider_id(slot),
             "provider_label": str(raw.get("name") or raw.get("model") or f"上游 {slot}"),
@@ -4585,6 +4599,7 @@ class MultiApiRouterPlugin(Star):
             "model": str(node.get("model") or ""),
             "enabled": bool(node.get("enabled", False)),
             "enable_thinking": bool(node.get("enable_thinking", False)),
+            "reasoning_effort": MultiApiRouterProvider._reasoning_effort_value(node),
             "health": health,
             "capabilities": list(node.get("capabilities") or []),
             "capability_label": _capability_text(
@@ -4794,7 +4809,7 @@ class MultiApiRouterPlugin(Star):
         allowed = {
             "id", "name", "api_type", "api_base", "api_key", "model",
             "supports_tools", "supports_text", "supports_image", "supports_audio",
-            "enable_thinking", "extra_body",
+            "enable_thinking", "reasoning_effort", "extra_body",
         }
         unknown = set(payload) - allowed
         if unknown:
@@ -4827,7 +4842,8 @@ class MultiApiRouterPlugin(Star):
                 for key in (
                     "name", "api_type", "api_base", "api_key", "model",
                     "supports_tools", "supports_text", "supports_image",
-                    "supports_audio", "enable_thinking", "extra_body",
+                    "supports_audio", "enable_thinking", "reasoning_effort",
+                    "extra_body",
                 )
                 if key in payload
             }
@@ -5279,6 +5295,7 @@ class MultiApiRouterPlugin(Star):
             "capability_label": _capability_text(capabilities),
             "modalities": _modalities_of(capabilities),
             "enable_thinking": MultiApiRouterProvider._enable_thinking_value(raw),
+            "reasoning_effort": MultiApiRouterProvider._reasoning_effort_value(raw),
             "provider_id": self._pinned_provider_id(slot),
             "provider_label": str(raw.get("name") or model or f"上游 {slot}"),
             "health": self._health_results.get(slot),
@@ -5555,7 +5572,8 @@ class MultiApiRouterPlugin(Star):
         allowed = {
             "route_enabled", "enabled", "api_type",
             "name", "api_base", "api_key", "model",
-            "priority", "supports_tools", "enable_thinking", "extra_body",
+            "priority", "supports_tools", "enable_thinking", "reasoning_effort",
+            "extra_body",
             # 「能力勾选」新增三项；工具调用沿用既有的 supports_tools。
             "supports_text", "supports_image", "supports_audio",
         }
@@ -5617,6 +5635,18 @@ class MultiApiRouterPlugin(Star):
             enable_thinking = MultiApiRouterProvider._enable_thinking_value(
                 existing if isinstance(existing, dict) else {}
             )
+        if "reasoning_effort" in raw:
+            submitted = raw.get("reasoning_effort")
+            reasoning_effort = str(submitted or "").strip().lower()
+            if reasoning_effort and reasoning_effort not in router_pool.REASONING_EFFORT_VALUES:
+                raise ValueError(
+                    f"上游 {slot} 的思考强度无效，可选值: 空、low、medium、high"
+                )
+        else:
+            existing = existing_config.get(f"upstream_{slot}")
+            reasoning_effort = MultiApiRouterProvider._reasoning_effort_value(
+                existing if isinstance(existing, Mapping) else {}
+            )
         if route_enabled and (not api_base or not api_key or not model):
             raise ValueError(
                 f"上游 {slot} 已启用路由但缺少 API Base / API Key / 模型 ID"
@@ -5643,6 +5673,7 @@ class MultiApiRouterPlugin(Star):
             "supports_image": bool(capabilities.get("image")),
             "supports_audio": bool(capabilities.get("audio")),
             "enable_thinking": enable_thinking,
+            "reasoning_effort": reasoning_effort,
         }
         if extra_body is not None:
             result["extra_body"] = extra_body

@@ -79,3 +79,26 @@ test("API cards use alias/model/base URL hierarchy", () => {
   assert.match(card[0], /card-base-url/);
   assert.doesNotMatch(card[0], /provider-line/);
 });
+
+const html = fs.readFileSync(
+  path.join(__dirname, "../views/router_pool/index.html"),
+  "utf8",
+);
+
+test("node reasoning effort selector defaults to empty with Chinese low/medium/high options", () => {
+  const select = html.match(/<select id="node-reasoning"[\s\S]*?<\/select>/);
+  assert.ok(select, "node reasoning select must exist");
+  assert.match(select[0], /<option value="">[^<]*<\/option>/);
+  assert.match(select[0], /<option value="low">低<\/option>/);
+  assert.match(select[0], /<option value="medium">中<\/option>/);
+  assert.match(select[0], /<option value="high">高<\/option>/);
+});
+
+test("node form echoes and submits reasoning_effort only for chat-compatible APIs", () => {
+  const reset = source.match(/function resetNodeForm\(node = null\)[\s\S]*?\n}/);
+  assert.ok(reset, "node reset helper must exist");
+  assert.match(reset[0], /\$\("#node-reasoning"\)\.value = node \? node\.reasoning_effort \|\| "" : ""/);
+  const save = source.match(/async function saveNode\(event\)[\s\S]*?\n}/);
+  assert.ok(save, "node save helper must exist");
+  assert.match(save[0], /if \(CHAT_COMPATIBLE_TYPES\.has\(apiType\)\) \{[\s\S]*payload\.reasoning_effort = \$\("#node-reasoning"\)\.value/);
+});

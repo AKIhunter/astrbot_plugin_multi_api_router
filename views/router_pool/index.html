@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>多 API 模型路由</title>
-    <link rel="stylesheet" href="./style.css?v=2.0.2" />
+    <link rel="stylesheet" href="./style.css?v=2.0.3" />
   </head>
   <body>
     <header class="topbar">
@@ -146,6 +146,16 @@
         <label class="inline-check node-thinking" id="node-thinking-field">
           <input type="checkbox" id="node-thinking" />
           <span>启用思考能力</span>
+        </label>
+        <label class="field node-reasoning" id="node-reasoning-field">
+          <span>思考强度</span>
+          <select id="node-reasoning" aria-describedby="node-reasoning-hint">
+            <option value="">不设置（默认）</option>
+            <option value="low">低</option>
+            <option value="medium">中</option>
+            <option value="high">高</option>
+          </select>
+          <small id="node-reasoning-hint">留空时不发送 reasoning_effort，行为与旧版一致；仅对支持该参数的模型生效。</small>
         </label>
         <p class="dialog-hint" id="node-provider-preview">Provider ID：保存后生成</p>
         </div>
@@ -329,6 +339,6 @@
       <span id="save-bar-text">更改已自动保存并生效</span>
       <button class="button secondary small" type="button" id="save-bar-dismiss">知道了</button>
     </div>
-    <script type="module" src="./app.js?v=2.0.2"></script>
+    <script type="module" src="./app.js?v=2.0.3"></script>
   </body>
 </html>

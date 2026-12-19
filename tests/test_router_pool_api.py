@@ -239,6 +239,56 @@ class PoolApiTests(unittest.IsolatedAsyncioTestCase):
         self.plugin._prepare_router_model()
         self.assertEqual(self.plugin._pool_view()["nodes"][0]["capabilities"], ["text", "image"])
 
+    async def test_pool_node_save_validates_persists_and_echoes_reasoning_effort(self):
+        class Config(dict):
+            def save_config(self):
+                pass
+
+        plugin = self.plugin
+        plugin.config = Config(plugin.config)
+        plugin._health_results = {}
+        plugin._health_inflight = set()
+        plugin._reload_router = AsyncMock(side_effect=plugin._refresh_router_model)
+        original = plugin.config["upstream_1"]
+        base = {
+            "id": "api_upstream_1",
+            "api_type": "chat",
+            "name": original["name"],
+            "api_base": original["api_base"],
+            "model": original["model"],
+        }
+        invalid = await self.call(
+            plugin.api_pool_node_save, {**base, "reasoning_effort": "max"}
+        )
+        self.assertEqual(invalid["status"], 400)
+        self.assertNotIn("reasoning_effort", plugin.config["upstream_1"])
+
+        saved = await self.call(
+            plugin.api_pool_node_save, {**base, "reasoning_effort": "medium"}
+        )
+        self.assertIn("ok", saved)
+        self.assertEqual(plugin.config["upstream_1"]["reasoning_effort"], "medium")
+        self.assertEqual(saved["ok"]["nodes"][0]["reasoning_effort"], "medium")
+        saved_model = json.loads(
+            (self.root / "router_model.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(saved_model["nodes"][0]["reasoning_effort"], "medium")
+        self.assertEqual(
+            plugin._upstream_public_data(1)["reasoning_effort"], "medium"
+        )
+        self.assertEqual(
+            plugin._upstream_full_data(1)["reasoning_effort"], "medium"
+        )
+
+        preserved = await self.call(plugin.api_pool_node_save, base)
+        self.assertEqual(preserved["ok"]["nodes"][0]["reasoning_effort"], "medium")
+        cleared = await self.call(
+            plugin.api_pool_node_save, {**base, "reasoning_effort": ""}
+        )
+        self.assertEqual(cleared["ok"]["nodes"][0]["reasoning_effort"], "")
+        self.assertEqual(plugin.config["upstream_1"]["reasoning_effort"], "")
+        self.assertEqual(plugin._upstream_public_data(1)["reasoning_effort"], "")
+
     async def test_group_save_creates_number_and_members(self):
         response = await self.call(self.plugin.api_pool_group_save, {
             "name": "群聊主链",

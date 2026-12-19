@@ -143,6 +143,33 @@ class MigrationTests(unittest.TestCase):
         raw["enable_thinking"] = False
         self.assertFalse(router_pool.legacy_node(1, raw)["enable_thinking"])
 
+    def test_reasoning_effort_migrates_updates_and_normalizes(self):
+        raw = legacy_upstream(1)
+        self.assertEqual(router_pool.legacy_node(1, raw)["reasoning_effort"], "")
+        for value in ("low", "medium", "high", " HIGH "):
+            raw["reasoning_effort"] = value
+            expected = value.strip().lower()
+            self.assertEqual(
+                router_pool.legacy_node(1, raw)["reasoning_effort"], expected
+            )
+        raw["reasoning_effort"] = "max"
+        self.assertEqual(router_pool.legacy_node(1, raw)["reasoning_effort"], "")
+        raw["reasoning_effort"] = "high"
+        model, _ = router_pool.migrate_legacy_config({"upstream_1": raw})
+        self.assertEqual(
+            router_pool.find_node(model, "api_upstream_1")["reasoning_effort"], "high"
+        )
+        raw["reasoning_effort"] = "low"
+        updated, _ = router_pool.migrate_legacy_config({"upstream_1": raw}, model)
+        self.assertEqual(
+            router_pool.find_node(updated, "api_upstream_1")["reasoning_effort"], "low"
+        )
+        raw.pop("reasoning_effort")
+        cleared, _ = router_pool.migrate_legacy_config({"upstream_1": raw}, updated)
+        self.assertEqual(
+            router_pool.find_node(cleared, "api_upstream_1")["reasoning_effort"], ""
+        )
+
     def test_default_policy_copies_legacy_global_values(self):
         model, _ = router_pool.migrate_legacy_config(legacy_config_50())
         policy = router_pool.default_group(model)["policy"]
@@ -432,6 +459,17 @@ class GroupModelTests(unittest.TestCase):
             "api_upstream_1",
             {member["api_id"] for member in default["members"]},
         )
+
+
+class SchemaTests(unittest.TestCase):
+    def test_reasoning_effort_is_declared_for_all_upstream_slots(self):
+        schema_path = Path(__file__).resolve().parents[1] / "_conf_schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        for slot in range(1, 51):
+            field = schema[f"upstream_{slot}"]["items"]["reasoning_effort"]
+            self.assertEqual(field["type"], "string")
+            self.assertEqual(field["default"], "")
+            self.assertEqual(field["options"], ["", "low", "medium", "high"])
 
 
 if __name__ == "__main__":

@@ -63,6 +63,7 @@ API_TYPE_CAPABILITIES = {
     "asr": {"text": False, "image": False, "audio": True, "tool_use": False},
 }
 CAPABILITY_EDITABLE_TYPES = {"multimodal"}
+REASONING_EFFORT_VALUES = ("low", "medium", "high")
 DEFAULT_MULTIMODAL_CAPABILITIES = {
     "text": True,
     "image": True,
@@ -167,6 +168,12 @@ def _safe_text(value: Any, limit: int = 2048) -> str:
     return str(value or "").strip()[:limit]
 
 
+def normalize_reasoning_effort(value: Any) -> str:
+    """归一化节点思考强度；留空或未知值均视为未设置。"""
+    text = _safe_text(value, 16).lower()
+    return text if text in REASONING_EFFORT_VALUES else ""
+
+
 def legacy_slot_has_data(raw: Any) -> bool:
     """判断槽位是否真的有用户配置。
 
@@ -255,6 +262,7 @@ def legacy_node(slot: int, raw: Mapping) -> dict:
     capabilities = legacy_capability_flags(raw)
     extra_body = _parse_extra_body(raw)
     enable_thinking = bool(raw.get("enable_thinking", extra_body.get("enable_thinking", False)))
+    reasoning_effort = normalize_reasoning_effort(raw.get("reasoning_effort"))
     return {
         "id": f"api_upstream_{slot}",
         "name": name,
@@ -267,6 +275,7 @@ def legacy_node(slot: int, raw: Mapping) -> dict:
         "legacy_slot": slot,
         "extra_body": extra_body,
         "enable_thinking": enable_thinking,
+        "reasoning_effort": reasoning_effort,
     }
 
 
@@ -505,6 +514,7 @@ def migrate_legacy_config(
             for key in (
                 "name", "api_type", "base_url", "api_key_ref", "model",
                 "enabled", "legacy_slot", "extra_body", "enable_thinking",
+                "reasoning_effort",
             ):
                 existing[key] = node[key]
             if not existing.get("capabilities_customized"):

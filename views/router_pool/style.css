@@ -400,6 +400,8 @@ dialog.dialog::backdrop { background: rgba(0, 0, 0, 0.66); backdrop-filter: blur
 .key-controls input { flex: 1; }
 .key-controls button { flex-shrink: 0; }
 .node-thinking { margin-top: 6px; }
+.node-reasoning { margin-top: 10px; max-width: 320px; }
+.node-reasoning select { width: 100%; }
 #confirm-message { overflow-wrap: anywhere; }
 .option-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .option-fieldset legend { padding: 0; color: var(--muted); font-size: 12px; }

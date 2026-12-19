@@ -103,6 +103,22 @@ class RouterFeatureTests(unittest.IsolatedAsyncioTestCase):
             for item in provider._all_upstreams:
                 await item.client.client.close()
 
+    async def test_legacy_upstream_forwards_reasoning_effort_only_when_set(self):
+        provider = self.build_provider({
+            "upstream_1": {**upstream(1), "reasoning_effort": "medium"},
+        })
+        self.assertEqual(
+            provider.upstreams[0].client.provider_config["custom_extra_body"][
+                "reasoning_effort"
+            ],
+            "medium",
+        )
+        provider = self.build_provider({"upstream_1": upstream(1)})
+        self.assertNotIn(
+            "reasoning_effort",
+            provider.upstreams[0].client.provider_config["custom_extra_body"],
+        )
+
     async def test_route_uses_order_and_stops_after_first_response(self):
         provider = self.build_provider(
             {

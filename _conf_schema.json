@@ -281,6 +281,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -368,6 +380,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -457,6 +481,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -544,6 +580,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -633,6 +681,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -720,6 +780,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -809,6 +881,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -896,6 +980,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -985,6 +1081,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -1072,6 +1180,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -1161,6 +1281,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -1248,6 +1380,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -1337,6 +1481,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -1424,6 +1580,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -1513,6 +1681,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -1600,6 +1780,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -1689,6 +1881,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -1776,6 +1980,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -1865,6 +2081,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -1952,6 +2180,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -2041,6 +2281,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -2128,6 +2380,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -2217,6 +2481,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -2304,6 +2580,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -2393,6 +2681,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -2480,6 +2780,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -2569,6 +2881,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -2656,6 +2980,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -2745,6 +3081,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -2832,6 +3180,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -2921,6 +3281,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -3008,6 +3380,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -3097,6 +3481,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -3184,6 +3580,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -3273,6 +3681,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -3360,6 +3780,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -3449,6 +3881,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -3536,6 +3980,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -3625,6 +4081,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -3712,6 +4180,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -3801,6 +4281,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -3888,6 +4380,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -3977,6 +4481,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -4064,6 +4580,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -4153,6 +4681,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -4240,6 +4780,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -4329,6 +4881,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -4416,6 +4980,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
@@ -4505,6 +5081,18 @@
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
       },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
+      },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",
         "type": "string",
@@ -4592,6 +5180,18 @@
         "type": "bool",
         "default": false,
         "hint": "仅对支持 enable_thinking 的推理模型生效。默认关闭，关闭时请求体会携带 enable_thinking=false。"
+      },
+      "reasoning_effort": {
+        "description": "思考强度",
+        "type": "string",
+        "default": "",
+        "options": [
+          "",
+          "low",
+          "medium",
+          "high"
+        ],
+        "hint": "留空时不发送 reasoning_effort，行为与旧版一致；可选低=low、中=medium、高=high。仅对支持该参数的推理模型生效，不改变路由组策略。"
       },
       "extra_body": {
         "description": "附加请求体参数（JSON 对象）",

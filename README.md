@@ -5,7 +5,7 @@
 # 多 API 模型路由
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-4.29--4.31-50bda3)](https://github.com/AstrBotDevs/AstrBot)
-![Version](https://img.shields.io/badge/Version-2.0.2-e9b949)
+![Version](https://img.shields.io/badge/Version-2.0.3-e9b949)
 [![Stars](https://img.shields.io/github/stars/AKIhunter/astrbot_plugin_multi_api_router?style=flat&color=e9b949)](https://github.com/AKIhunter/astrbot_plugin_multi_api_router/stargazers)
 
 </div>
@@ -44,7 +44,7 @@ LivingEmotion & LivingHello 插件鱼群（QQ 群 991350637），验证：实现
 
 | 在哪里配置 | 配什么 |
 | --- | --- |
-| 公共池 | 新建、编辑、测试和删除 API，设置模型与能力。可切换卡片或列表，按别名、ID 或模型搜索 |
+| 公共池 | 新建、编辑、测试和删除 API，设置模型、能力与思考强度。可切换卡片或列表，按别名、ID 或模型搜索 |
 | 标准组 | 选择和排序成员，按组设置超时、重试与预算 |
 | 时段组 | 选择时区、生效星期、时段和默认 API。新建时默认勾选七天 |
 
@@ -95,4 +95,4 @@ LivingEmotion & LivingHello 插件鱼群（QQ 群 991350637），验证：实现
 
 ## 📜 更新日志
 
-**2.0.2** 统一模型下拉入口，标题旁显示已安装的版本号。[查看完整更新日志](CHANGELOG.md)。
+**2.0.3** 公共池散节点新增思考强度设置，默认留空时不改变请求。[查看完整更新日志](CHANGELOG.md)。

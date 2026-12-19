@@ -126,6 +126,29 @@ class SaveSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rejected["status"], 400)
         self.assertNotIn("upstream_51", p.config)
 
+    async def test_reasoning_effort_is_whitelisted_validated_and_preserved(self):
+        p = self.plugin()
+        result = await self.save(
+            p, {"upstream_1": {**upstream(1), "reasoning_effort": "high"}}
+        )
+        self.assertEqual(result["status"], 200)
+        self.assertEqual(p.config["upstream_1"]["reasoning_effort"], "high")
+        self.assertEqual(p.config.disk["upstream_1"]["reasoning_effort"], "high")
+        preserved = await self.save(p, {"upstream_1": upstream(1)})
+        self.assertEqual(preserved["status"], 200)
+        self.assertEqual(p.config.disk["upstream_1"]["reasoning_effort"], "high")
+        before = deepcopy(dict(p.config))
+        rejected = await self.save(
+            p, {"upstream_1": {**upstream(1), "reasoning_effort": "max"}}
+        )
+        self.assertEqual(rejected["status"], 400)
+        self.assertEqual(p.config, before)
+        cleared = await self.save(
+            p, {"upstream_1": {**upstream(1), "reasoning_effort": ""}}
+        )
+        self.assertEqual(cleared["status"], 200)
+        self.assertEqual(p.config.disk["upstream_1"]["reasoning_effort"], "")
+
     async def test_full_disabled_pinned_slot_is_an_edit_not_reuse(self):
         self.reference()
         p = self.plugin({"upstream_6": upstream(6, enabled=False)})

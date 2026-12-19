@@ -1,4 +1,4 @@
-import { createVisibilityPoller, mergeHealthResults } from "./health_refresh.js?v=2.0.2";
+import { createVisibilityPoller, mergeHealthResults } from "./health_refresh.js?v=2.0.3";
 
 const bridge = window.AstrBotPluginView || window.AstrBotPluginPage;
 
@@ -695,6 +695,8 @@ function resetNodeForm(node = null) {
   $("#node-key-toggle").disabled = false;
   $("#node-thinking").checked = Boolean(node?.enable_thinking);
   $("#node-thinking-field").hidden = !CHAT_COMPATIBLE_TYPES.has($("#node-api-type").value);
+  $("#node-reasoning").value = node ? node.reasoning_effort || "" : "";
+  $("#node-reasoning-field").hidden = !CHAT_COMPATIBLE_TYPES.has($("#node-api-type").value);
   $("#node-delete").hidden = !node;
   $("#node-delete").disabled = false;
   $("#node-model").value = node ? node.model || "" : "";
@@ -759,6 +761,7 @@ function nodeKeyToSubmit() {
 function applyCapabilitiesForType() {
   const apiType = $("#node-api-type").value;
   $("#node-thinking-field").hidden = !CHAT_COMPATIBLE_TYPES.has(apiType);
+  $("#node-reasoning-field").hidden = !CHAT_COMPATIBLE_TYPES.has(apiType);
   const flags = API_TYPE_CAPABILITIES[apiType] || API_TYPE_CAPABILITIES.chat;
   for (const [key, inputId] of [["text", "#node-cap-text"], ["image", "#node-cap-image"], ["audio", "#node-cap-audio"], ["tool_use", "#node-cap-tools"]]) {
     $(inputId).checked = Boolean(flags[key]);
@@ -892,7 +895,10 @@ async function saveNode(event) {
     supports_audio: $("#node-cap-audio").checked,
     supports_tools: $("#node-cap-tools").checked,
   };
-  if (CHAT_COMPATIBLE_TYPES.has(apiType)) payload.enable_thinking = $("#node-thinking").checked;
+  if (CHAT_COMPATIBLE_TYPES.has(apiType)) {
+    payload.enable_thinking = $("#node-thinking").checked;
+    payload.reasoning_effort = $("#node-reasoning").value;
+  }
   if (CHAT_COMPATIBLE_TYPES.has(apiType) && !(
     payload.supports_text || payload.supports_image || payload.supports_audio
   )) {
