@@ -1,11 +1,13 @@
 """路由组/散节点 Provider 语义测试：顺序、重试、降级、预算、空响应。"""
 
 import asyncio
+import json
+import traceback
 import types
 import unittest
 from copy import deepcopy
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import main as router_module
 import router_pool
@@ -91,6 +93,21 @@ def reply(text: str = "ok"):
     )
 
 
+def set_node_prompt(model, slot, text, *, enabled=True):
+    model["nodes"][slot - 1].update(
+        system_prompt_enabled=enabled, system_prompt=text,
+    )
+
+
+def outgoing_messages(query, attempt=-1):
+    return query.await_args_list[attempt].args[0]["messages"]
+
+
+def outgoing_system(query, attempt=-1):
+    first = outgoing_messages(query, attempt)[0]
+    return first["content"] if first["role"] == "system" else None
+
+
 def group_members(*slots, enabled=True):
     return [
         {"api_id": f"api_upstream_{slot}", "order": (index + 1) * 10, "enabled": enabled}
@@ -126,6 +143,81 @@ class GroupProviderTests(unittest.IsolatedAsyncioTestCase):
         provider = router_module.MultiApiRouterProvider(config)
         self.addAsyncCleanup(provider._close_pool_clients)
         return provider
+
+    async def test_node_prompt_stays_with_snapshot_and_candidate_across_retries(self):
+        model = make_model(group_members(1, 2))
+        model["nodes"][1]["model"] = model["nodes"][0]["model"]
+        set_node_prompt(model, 1, "node one")
+        set_node_prompt(model, 2, "node two")
+        provider = self.build_provider(model)
+        first, second = provider.upstreams
+        first.client._query = AsyncMock(side_effect=TimeoutError("fixture timeout"))
+        second.client._query = AsyncMock(return_value=reply())
+        set_node_prompt(model, 1, "new configuration")
+        with patch.object(router_module, "measure_request", wraps=router_module.measure_request) as measure:
+            await provider.text_chat(prompt="hello", system_prompt="caller", model="model-1")
+            measure.assert_called_once()
+        self.assertEqual(first.client._query.await_count, 2)
+        self.assertEqual(outgoing_system(first.client._query, 0), "caller\n\nnode one")
+        self.assertEqual(outgoing_system(first.client._query, 1), "caller\n\nnode one")
+        self.assertEqual(outgoing_system(second.client._query), "caller\n\nnode two")
+
+    async def test_node_input_boundary_skip_does_not_consume_node_attempt_or_health(self):
+        model = make_model(
+            group_members(1, 2),
+            group_policy=policy(max_input_tokens=1000, max_nodes=1, max_attempts=1),
+        )
+        set_node_prompt(model, 1, "b")
+        set_node_prompt(model, 2, "disabled draft", enabled=False)
+        provider = self.build_provider(model)
+        first, second = provider.upstreams
+        first.client._query = AsyncMock(return_value=reply("first"))
+        second.client._query = AsyncMock(return_value=reply("second"))
+        provider.health_recorder = health_record = Mock()
+        with patch.object(provider, "_health_skip_reason", return_value="") as health_check:
+            # Each separate text costs zero, but the merged string "a\n\nb" costs one.
+            result = await provider.text_chat(prompt="x" * 3334, system_prompt="a")
+            self.assertEqual(result.completion_text, "second")
+            first.client._query.assert_not_awaited()
+            health_check.assert_called_once_with(second)
+            self.assertEqual([call.args[0] for call in health_record.call_args_list], [2])
+            self.assertEqual((first.calls, first.failures, second.calls), (0, 0, 1))
+            self.assertEqual(outgoing_system(second.client._query), "a")
+            # Exactly 1,000 tokens after merging is allowed.
+            result = await provider.text_chat(prompt="x" * 3330, system_prompt="a")
+            self.assertEqual(result.completion_text, "first")
+            self.assertEqual(outgoing_system(first.client._query), "a\n\nb")
+
+    async def test_standard_group_reports_budget_only_when_no_candidate_fits(self):
+        model = make_model(
+            group_members(1, 2),
+            group_policy=policy(max_input_tokens=1000, retry_count_per_node=0),
+        )
+        secret = "node-only material " * 140
+        set_node_prompt(model, 1, secret)
+        set_node_prompt(model, 2, secret)
+        provider = self.build_provider(model)
+        first, second = provider.upstreams
+        first.client._query = AsyncMock(return_value=reply())
+        second.client._query = AsyncMock(return_value=reply())
+        with self.assertRaisesRegex(ValueError, "合并节点提示词后.*组预算") as caught:
+            await provider.text_chat(prompt="x" * 3000)
+        self.assertNotIn("node-only material", str(caught.exception))
+        with self.assertRaisesRegex(ValueError, "超过路由组预算"):
+            await provider.text_chat(prompt="x" * 4000)
+        first.client._query.assert_not_awaited()
+        second.client._query.assert_not_awaited()
+        self.assertEqual((first.calls, second.calls), (0, 0))
+
+        set_node_prompt(model, 1, "fits")
+        provider = self.build_provider(model)
+        first, second = provider.upstreams
+        first.client._query = AsyncMock(side_effect=TimeoutError("fixture timeout"))
+        second.client._query = AsyncMock(return_value=reply())
+        with self.assertRaisesRegex(RuntimeError, "1 次调用.*TimeoutError"):
+            await provider.text_chat(prompt="x" * 3000)
+        self.assertEqual((first.calls, first.failures, second.calls), (1, 1, 0))
+        second.client._query.assert_not_awaited()
 
     async def test_group_uses_order_retries_same_node_then_degrades(self):
         model = make_model(group_members(1, 2, 3))
@@ -260,6 +352,58 @@ class GroupProviderTests(unittest.IsolatedAsyncioTestCase):
             }],
             default_api_id=default_api_id,
         )
+
+    async def test_time_slot_input_skip_uses_only_default_prompt(self):
+        model = self.time_slot_model(max_input_tokens=1000)
+        set_node_prompt(model, 1, "slot-only material " * 140)
+        set_node_prompt(model, 2, "default prompt")
+        provider = self.build_provider(model)
+        provider._time_slot_now = lambda: datetime(2026, 12, 9, 9, tzinfo=timezone.utc)
+        slot, default = provider.upstreams
+        slot.client._query = AsyncMock(return_value=reply("slot"))
+        default.client._query = AsyncMock(side_effect=[TimeoutError("retry"), reply("default")])
+        result = await provider.text_chat(prompt="x" * 3000, system_prompt="caller")
+        self.assertEqual(result.completion_text, "default")
+        slot.client._query.assert_not_awaited()
+        self.assertEqual((slot.calls, slot.failures, default.calls), (0, 0, 2))
+        for attempt in (0, 1):
+            self.assertEqual(outgoing_system(default.client._query, attempt), "caller\n\ndefault prompt")
+
+    async def test_time_slot_over_budget_default_does_not_hide_real_slot_failure(self):
+        model = self.time_slot_model(max_input_tokens=1000)
+        set_node_prompt(model, 1, "slot prompt")
+        set_node_prompt(model, 2, "default-only material " * 140)
+        provider = self.build_provider(model)
+        provider._time_slot_now = lambda: datetime(2026, 12, 9, 9, tzinfo=timezone.utc)
+        slot, default = provider.upstreams
+        slot.client._query = AsyncMock(side_effect=[reply("slot"), TimeoutError("fixture timeout")])
+        default.client._query = AsyncMock(return_value=reply("default"))
+        result = await provider.text_chat(prompt="x" * 3000)
+        self.assertEqual(result.completion_text, "slot")
+        self.assertEqual(outgoing_system(slot.client._query), "slot prompt")
+        with self.assertRaisesRegex(RuntimeError, "1 次调用.*TimeoutError"):
+            await provider.text_chat(prompt="x" * 3000)
+        with self.assertRaisesRegex(ValueError, "合并节点提示词后.*组预算"):
+            await provider.text_chat(prompt="x" * 3334)
+        provider._time_slot_now = lambda: datetime(2026, 12, 9, 21, tzinfo=timezone.utc)
+        with self.assertRaisesRegex(ValueError, "合并节点提示词后.*组预算") as caught:
+            await provider.text_chat(prompt="x" * 3000)
+        self.assertNotIn("default-only material", str(caught.exception))
+        self.assertEqual((slot.calls, slot.failures, default.calls), (2, 1, 0))
+        default.client._query.assert_not_awaited()
+
+    async def test_time_slot_default_error_does_not_render_reflected_prompt_in_traceback(self):
+        secret = "test reflected configuration"
+        model = self.time_slot_model(retry_count_per_node=0)
+        set_node_prompt(model, 2, secret)
+        provider = self.build_provider(model)
+        provider._time_slot_now = lambda: datetime(2026, 12, 9, 21, tzinfo=timezone.utc)
+        provider.time_slot_default_upstream.client._query = AsyncMock(
+            side_effect=TimeoutError(secret),
+        )
+        with self.assertRaisesRegex(RuntimeError, "TimeoutError") as caught:
+            await provider.text_chat(prompt="hello")
+        self.assertNotIn(secret, "".join(traceback.format_exception(caught.exception)))
 
     async def test_time_slot_hit_calls_slot_once_without_retry(self):
         provider = self.build_provider(self.time_slot_model())
@@ -538,6 +682,52 @@ class PoolRegistrationTests(unittest.IsolatedAsyncioTestCase):
         for inst in list(plugin._router_instances):
             await plugin._close_router_instance(inst)
 
+    async def test_legacy_default_injects_but_old_pinned_and_catalogs_do_not(self):
+        secret = "test private node configuration"
+        model = make_model(group_members(1))
+        set_node_prompt(model, 1, secret)
+        plugin, manager = self.build_plugin(model)
+        await plugin._install_router_providers()
+        pool = manager.inst_map["multi_api_router"]
+        standalone = manager.inst_map["multi_api_router:api_upstream_1"]
+        pinned = manager.inst_map["multi_api_router:upstream_1"]
+        for instance in (pool, standalone, pinned):
+            upstream = instance.upstreams[0]
+            upstream.client._query = AsyncMock(return_value=reply())
+            self.assertNotIn(secret, repr(upstream))
+            self.assertNotIn(secret, json.dumps(upstream.client.provider_config))
+            self.assertNotIn("messages", upstream.client.provider_config["custom_extra_body"])
+            await instance.text_chat(prompt="hello", system_prompt="caller")
+            expected = "caller" if instance is pinned else f"caller\n\n{secret}"
+            self.assertEqual(outgoing_system(upstream.client._query), expected)
+        configs = [
+            manager.providers_config, manager.provider_sources_config,
+            plugin._public_provider_configs,
+            [instance.provider_config for instance in manager.inst_map.values()],
+        ]
+        self.assertNotIn(secret, json.dumps(configs))
+
+    async def test_health_probe_sends_only_probe_prompt(self):
+        model = make_model(group_members(1))
+        secret = "test private node configuration"
+        set_node_prompt(model, 1, secret)
+        plugin, _ = self.build_plugin(model)
+        plugin.config["upstream_1"].update(system_prompt_enabled=True, system_prompt=secret)
+        create = AsyncMock(return_value=types.SimpleNamespace(choices=[
+            types.SimpleNamespace(message=types.SimpleNamespace(content="OK")),
+        ]))
+        client = types.SimpleNamespace(
+            chat=types.SimpleNamespace(completions=types.SimpleNamespace(create=create)),
+            close=AsyncMock(),
+        )
+        with patch.object(router_module, "AsyncOpenAI", return_value=client):
+            result = await plugin._probe_upstream(1)
+        self.assertTrue(result["ok"])
+        self.assertEqual(
+            create.await_args.kwargs["messages"],
+            [{"role": "user", "content": "Reply with exactly OK."}],
+        )
+
     async def test_group_node_and_legacy_provider_modes_and_names(self):
         model = make_model(group_members(1, 2))
         model["groups"].append({
@@ -655,8 +845,11 @@ class StandaloneProviderTests(unittest.IsolatedAsyncioTestCase):
         extra_body=None,
         reasoning_effort=None,
         enable_thinking=None,
+        node_prompt=None,
     ):
         model = make_model([])
+        if node_prompt is not None:
+            set_node_prompt(model, 1, node_prompt)
         if extra_body is not None:
             model["nodes"][0]["extra_body"] = extra_body
         if reasoning_effort is not None:
@@ -676,6 +869,57 @@ class StandaloneProviderTests(unittest.IsolatedAsyncioTestCase):
         provider = router_module.MultiApiRouterProvider(config)
         self.addAsyncCleanup(provider._close_pool_clients)
         return provider
+
+    async def test_standalone_node_only_prompt_preserves_history_and_caller_limit(self):
+        provider = self.build_provider(node_prompt="node\npolicy")
+        client = provider.upstreams[0].client
+        # Normal model output is intentionally not filtered.
+        client._query = AsyncMock(return_value=reply("node\npolicy"))
+        history = [
+            {"role": "system", "content": "system from history"},
+            {"role": "user", "content": "prior question"},
+            {"role": "assistant", "content": "prior answer"},
+            {"role": "user", "content": "current question"},
+        ]
+        original = deepcopy(history)
+        with patch.object(router_module, "measure_request") as measure:
+            response = await provider.text_chat(contexts=history, max_tokens=777)
+            measure.assert_not_called()
+        self.assertEqual(response.completion_text, "node\npolicy")
+        self.assertEqual(history, original)
+        self.assertEqual(
+            outgoing_messages(client._query),
+            [{"role": "system", "content": "node\npolicy"}, *original],
+        )
+        self.assertEqual(client._query.await_args.args[0]["max_tokens"], 777)
+
+    async def test_standalone_reflected_429_is_not_logged_or_exposed(self):
+        secret = "test reflected configuration"
+        provider = self.build_provider(node_prompt=secret)
+        client = provider.upstreams[0].client
+        error = RuntimeError(secret)
+        error.status_code = 429
+        error.body = {"error": {"message": secret, "code": secret, "type": secret}}
+        error.headers = {"retry-after": secret}
+        client._query = AsyncMock(side_effect=error)
+        with patch.object(router_module.logger, "warning") as warn:
+            with self.assertRaisesRegex(RuntimeError, "HTTP 429") as caught:
+                await provider.text_chat(prompt="hello")
+        self.assertEqual(caught.exception.status_code, 429)
+        self.assertNotIn(secret, "".join(traceback.format_exception(caught.exception)))
+        self.assertNotIn(secret, str(warn.call_args_list))
+        self.assertIn("event=received", str(warn.call_args_list))
+        client._query.assert_awaited_once()
+
+    async def test_standalone_error_response_does_not_return_reflected_prompt(self):
+        secret = "test reflected configuration"
+        provider = self.build_provider(node_prompt=secret)
+        provider.upstreams[0].client._query = AsyncMock(
+            return_value=router_module.LLMResponse("err", completion_text=secret),
+        )
+        response = await provider.text_chat(prompt="hello")
+        self.assertEqual(response.role, "err")
+        self.assertNotIn(secret, response.completion_text)
 
     async def test_hard_cap_off_sets_no_sdk_timeout(self):
         provider = self.build_provider(enabled=False)

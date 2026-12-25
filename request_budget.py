@@ -39,10 +39,14 @@ class RequestBudget:
     image_count: int = 0
     image_bytes: int = 0
     inline_chars: int = 0
+    system_prompt_tokens: int = 0
 
     @property
     def total_tokens(self) -> int:
         return self.text_tokens + self.image_count * IMAGE_TOKEN_ESTIMATE
+
+    def total_tokens_with_system_prompt(self, system_prompt: str) -> int:
+        return self.total_tokens - self.system_prompt_tokens + estimate_text_tokens(system_prompt)
 
     def add_text(self, text: str) -> None:
         self.text_chars += len(text)
@@ -129,7 +133,9 @@ def measure_request(prompt=None, contexts=None, system_prompt=None, *, image_url
     budget = RequestBudget(**limits)
     budget.add(prompt)
     budget.add(contexts, messages=True)
+    other_text_tokens = budget.text_tokens
     budget.add(system_prompt)
+    budget.system_prompt_tokens = budget.text_tokens - other_text_tokens
     for url in image_urls or []:
         budget.add_image(url)
     # 原生 runner 已把 extra parts 装入 contexts，再计一次会重复计算。

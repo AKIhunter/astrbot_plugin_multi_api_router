@@ -14,7 +14,7 @@ import wave
 import zlib
 from collections.abc import AsyncGenerator, Mapping
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -34,14 +34,15 @@ from astrbot.core.provider.register import provider_cls_map, register_provider_a
 from astrbot.core.provider.sources.openai_source import ProviderOpenAIOfficial
 from astrbot.core.star.star import StarMetadata, star_map
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
+from astrbot.core.workspace import API_KEY_USERNAME_PREFIX
 from openai import APITimeoutError, AsyncOpenAI
 
 try:
-    from .request_budget import measure_request
+    from .request_budget import RequestBudget, measure_request
     from .image_history import compact_contexts
     from . import router_pool
 except ImportError:
-    from request_budget import measure_request
+    from request_budget import RequestBudget, measure_request
     from image_history import compact_contexts
     import router_pool
 
@@ -522,8 +523,14 @@ def _log_rate_limit_received(
     upstream: "UpstreamState", error: object, attempt: int, total: int
 ) -> None:
     try:
-        error_type, error_code, error_message = _rate_limit_error_fields(error)
-        raw, seconds = _rate_limit_retry_after(error)
+        if upstream.system_prompt:
+            # A gateway can echo request content in any error field or header.
+            error_type = error_code = error_message = raw = RATE_LIMIT_ABSENT
+            parsed = _retry_after_seconds(error)
+            seconds = f"{parsed:.2f}" if parsed is not None else RATE_LIMIT_ABSENT
+        else:
+            error_type, error_code, error_message = _rate_limit_error_fields(error)
+            raw, seconds = _rate_limit_retry_after(error)
         line = " ".join([
             "[RateLimit]",
             "event=received",
@@ -602,6 +609,14 @@ class UpstreamState:
     last_latency_ms: int = 0
     last_category: str = ""
     last_disposition: str = ""
+    system_prompt: str = field(default="", repr=False)
+
+    def merge_system_prompt(self, caller_prompt: str | None) -> str | None:
+        if not self.system_prompt:
+            return caller_prompt
+        if not caller_prompt:
+            return self.system_prompt
+        return f"{caller_prompt}\n\n{self.system_prompt}"
 
     def available(self, now: float) -> bool:
         # 兼容旧状态，但历史失败不能冻结后续请求的接口。
@@ -610,6 +625,14 @@ class UpstreamState:
 
 class GroupBudgetExhausted(RuntimeError):
     """组总预算不足一次完整尝试；直接报错，不再硬拖。"""
+
+
+class StandaloneUpstreamError(RuntimeError):
+    """Safe upstream error with HTTP status retained for callers."""
+
+    def __init__(self, message: str, status_code: int | None):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 class TimeSlotGroupPending(RuntimeError):
@@ -1071,7 +1094,15 @@ class MultiApiRouterProvider(Provider):
             route_enabled=True,
             api_id=api_id,
             member_order=order,
+            system_prompt=self._enabled_node_system_prompt(node),
         )
+
+    @staticmethod
+    def _enabled_node_system_prompt(node: Mapping) -> str:
+        text = node.get("system_prompt")
+        if node.get("system_prompt_enabled") is True and isinstance(text, str) and text.strip():
+            return text
+        return ""
 
     def _build_group_upstreams(
         self, group: Mapping, plugin_config: dict
@@ -1146,6 +1177,7 @@ class MultiApiRouterProvider(Provider):
                 route_enabled=True,
                 api_id=str(node.get("id") or ""),
                 member_order=0,
+                system_prompt=self._enabled_node_system_prompt(node),
             )
         ]
 
@@ -1400,6 +1432,19 @@ class MultiApiRouterProvider(Provider):
         system_prompt: str | None,
     ) -> int:
         return measure_request(prompt, contexts, system_prompt).text_chars
+
+    def _node_input_fits(
+        self, upstream: UpstreamState, budget: RequestBudget, merged_prompt: str | None
+    ) -> bool:
+        return not upstream.system_prompt or (
+            budget.total_tokens_with_system_prompt(merged_prompt or "") <= self.max_input_tokens
+        )
+
+    def _node_input_budget_error(self) -> ValueError:
+        return ValueError(
+            f"合并节点提示词后，输入 token 估算超过组预算 "
+            f"{self.max_input_tokens} tokens，未调用上游。"
+        )
 
     async def _record_success(self, upstream: UpstreamState, latency_ms: int) -> None:
         async with self._state_lock:
@@ -1676,6 +1721,8 @@ class MultiApiRouterProvider(Provider):
                         result="success",
                         next_action="return_to_caller",
                     )
+                if upstream.system_prompt and getattr(response, "role", "") == "err":
+                    return LLMResponse("err", completion_text="上游返回聊天错误。")
                 return response
             except Exception as exc:
                 rate_limited = _error_status(exc) == 429
@@ -1695,6 +1742,11 @@ class MultiApiRouterProvider(Provider):
                                 "raise_to_caller" if self.pinned_slot else "rotate"
                             ),
                         )
+                    if self.router_mode == ROUTER_MODE_STANDALONE and upstream.system_prompt:
+                        safe_error = self._safe_error(exc)
+                        if isinstance(exc, (TimeoutError, APITimeoutError)):
+                            raise TimeoutError(safe_error) from None
+                        raise StandaloneUpstreamError(safe_error, _error_status(exc)) from None
                     raise
                 # 上游给了 Retry-After 就优先遵守，否则用固定配置间隔；
                 # 两种等待都要通过下面的总预算校验，绝不无限期占用路由时间片。
@@ -1775,7 +1827,7 @@ class MultiApiRouterProvider(Provider):
             audio_urls=audio_urls,
             func_tool=func_tool,
             contexts=contexts,
-            system_prompt=system_prompt,
+            system_prompt=upstream.merge_system_prompt(system_prompt),
             tool_calls_result=tool_calls_result,
             extra_user_content_parts=extra_user_content_parts,
             tool_choice=tool_choice,
@@ -1931,6 +1983,11 @@ class MultiApiRouterProvider(Provider):
                         active_slot.get("id"),
                         slot_api_id,
                     )
+                elif not self._node_input_fits(
+                    slot_upstream, budget,
+                    slot_prompt := slot_upstream.merge_system_prompt(system_prompt),
+                ):
+                    errors.append("时段 API 合并节点提示词后超过组输入预算")
                 else:
                     remaining = deadline - time.monotonic()
                     if remaining < self.per_try_timeout_seconds:
@@ -1951,7 +2008,7 @@ class MultiApiRouterProvider(Provider):
                                 audio_urls=audio_urls,
                                 func_tool=func_tool,
                                 contexts=contexts,
-                                system_prompt=system_prompt,
+                                system_prompt=slot_prompt,
                                 tool_calls_result=tool_calls_result,
                                 extra_user_content_parts=extra_user_content_parts,
                                 tool_choice=tool_choice,
@@ -1987,7 +2044,14 @@ class MultiApiRouterProvider(Provider):
                             self._safe_error(exc),
                         )
 
-            max_default_attempts = max(1, self.retry_count_per_node + 1)
+            default_prompt = default_upstream.merge_system_prompt(system_prompt)
+            if self._node_input_fits(default_upstream, budget, default_prompt):
+                max_default_attempts = max(1, self.retry_count_per_node + 1)
+            elif calls == 0:
+                raise self._node_input_budget_error()
+            else:
+                errors.append("默认 API 合并节点提示词后超过组输入预算")
+                max_default_attempts = 0
             for attempt in range(max_default_attempts):
                 remaining = deadline - time.monotonic()
                 need = float(self.per_try_timeout_seconds)
@@ -2017,7 +2081,7 @@ class MultiApiRouterProvider(Provider):
                             audio_urls=audio_urls,
                             func_tool=func_tool,
                             contexts=contexts,
-                            system_prompt=system_prompt,
+                            system_prompt=default_prompt,
                             tool_calls_result=tool_calls_result,
                             extra_user_content_parts=extra_user_content_parts,
                             tool_choice=tool_choice,
@@ -2070,7 +2134,7 @@ class MultiApiRouterProvider(Provider):
                     raise RuntimeError(
                         f"时段组「{self.group.get('name') or self.group_id}」"
                         f"默认 API 失败，已发起 {calls} 次调用：{'; '.join(errors)}"
-                    ) from exc
+                    ) from (None if default_upstream.system_prompt else exc)
                 if blank_failure:
                     if attempt + 1 < max_default_attempts:
                         logger.warning(
@@ -2169,6 +2233,7 @@ class MultiApiRouterProvider(Provider):
         health_skipped: list[str] = []
         calls = 0
         nodes_used = 0
+        input_skips = 0
         acquired = False
         try:
             remaining = deadline - time.monotonic()
@@ -2189,6 +2254,10 @@ class MultiApiRouterProvider(Provider):
             for upstream in candidates:
                 if nodes_used >= self.group_max_nodes or calls >= self.group_max_attempts:
                     break
+                node_prompt = upstream.merge_system_prompt(system_prompt)
+                if not self._node_input_fits(upstream, budget, node_prompt):
+                    input_skips += 1
+                    continue
                 skip_reason = self._health_skip_reason(upstream)
                 if skip_reason:
                     health_skipped.append(f"{upstream.name}: {skip_reason}")
@@ -2232,7 +2301,7 @@ class MultiApiRouterProvider(Provider):
                                 audio_urls=audio_urls,
                                 func_tool=func_tool,
                                 contexts=contexts,
-                                system_prompt=system_prompt,
+                                system_prompt=node_prompt,
                                 tool_calls_result=tool_calls_result,
                                 extra_user_content_parts=extra_user_content_parts,
                                 tool_choice=tool_choice,
@@ -2288,17 +2357,22 @@ class MultiApiRouterProvider(Provider):
                                 await asyncio.sleep(self.retry_interval_seconds)
                             continue
                         if token not in self.degrade_on:
-                            raise RuntimeError(
+                            failure = RuntimeError(
                                 f"路由组「{self.group.get('name') or self.group_id}」"
                                 f"成员 {upstream.name} 失败（{token}），"
                                 "该错误类型不在 degrade_on 内，已停止，不换下一个成员。"
                             )
+                            if upstream.system_prompt:
+                                raise failure from None
+                            raise failure
                         break
         finally:
             if acquired:
                 self._semaphore.release()
 
         if calls == 0:
+            if input_skips == len(candidates):
+                raise self._node_input_budget_error()
             detail = "；".join(health_skipped) or "没有可用成员"
             raise RouterConfigError(f"路由组没有可调用的成员：{detail}。")
         raise RuntimeError(
@@ -2701,7 +2775,7 @@ class MultiApiRouterProvider(Provider):
     PLUGIN_NAME,
     "AKIhunter",
     "集中管理 OpenAI 兼容 API，按优先级或时段为 AstrBot 分配模型",
-    "2.0.3",
+    "2.1.0",
 )
 class MultiApiRouterPlugin(Star):
     def __init__(self, context: Context, config: dict | None = None):
@@ -2798,7 +2872,10 @@ class MultiApiRouterPlugin(Star):
         except Exception as exc:
             # 备份/落盘失败时退回内存迁移，保证路由入口仍可用；
             # 但不写模型文件，避免在未备份的情况下覆盖旧数据。
-            logger.exception("[MultiApiRouter] 路由模型迁移或落盘失败，暂用内存模型：%s", exc)
+            logger.error(
+                "[MultiApiRouter] 路由模型迁移或落盘失败，暂用内存模型：%s",
+                type(exc).__name__,
+            )
             self.router_model, self._migration_report = (
                 router_pool.migrate_legacy_config(self.config)
             )
@@ -3864,6 +3941,12 @@ class MultiApiRouterPlugin(Star):
             "保存公共池 API 连接信息",
         )
         self.context.register_web_api(
+            f"/{PLUGIN_NAME}/pool/node/prompt",
+            self.api_pool_node_prompt,
+            ["GET"],
+            "读取单个公共池 API 的节点提示词（仅控制台调用）",
+        )
+        self.context.register_web_api(
             f"/{PLUGIN_NAME}/pool/node/delete",
             self.api_pool_node_delete,
             ["POST"],
@@ -4600,6 +4683,7 @@ class MultiApiRouterPlugin(Star):
             "enabled": bool(node.get("enabled", False)),
             "enable_thinking": bool(node.get("enable_thinking", False)),
             "reasoning_effort": MultiApiRouterProvider._reasoning_effort_value(node),
+            "system_prompt_enabled": node.get("system_prompt_enabled") is True,
             "health": health,
             "capabilities": list(node.get("capabilities") or []),
             "capability_label": _capability_text(
@@ -4764,6 +4848,38 @@ class MultiApiRouterPlugin(Star):
     async def api_pool(self):
         return json_response(self._pool_view())
 
+    @staticmethod
+    def _prompt_dashboard_error(endpoint: str):
+        # Both host dispatchers assign username. The v1 bridge also admits API
+        # keys, identified by the host's reserved username prefix.
+        try:
+            username = getattr(request, "username", None)
+            path = getattr(request, "path", None)
+        except RuntimeError:
+            username, path = None, None
+        if not isinstance(username, str) or not username.strip():
+            return error_response("请先登录 AstrBot 控制台", status_code=401)
+        suffix = f"/{PLUGIN_NAME}/pool/node/{endpoint}"
+        if username.startswith(API_KEY_USERNAME_PREFIX) or path not in (
+            f"/api/plug{suffix}", f"/api/v1/plugins/extensions{suffix}",
+        ):
+            return error_response("仅 AstrBot 控制台可以管理节点提示词", status_code=403)
+        return None
+
+    async def api_pool_node_prompt(self):
+        if (error := self._prompt_dashboard_error("prompt")) is not None:
+            return error
+        node_id = str(request.query.get("id") or "").strip()
+        if not node_id:
+            return error_response("请提供 API ID", status_code=400)
+        async with self._config_write_lock():
+            node = router_pool.find_node(self._ensure_router_model(), node_id)
+            if node is None:
+                return error_response("公共池中不存在此 API", status_code=404)
+            return json_response(
+                router_pool.node_system_prompt(node), headers={"Cache-Control": "no-store"},
+            )
+
     async def api_pool_health(self):
         model = self._ensure_router_model()
         return json_response({
@@ -4810,7 +4926,10 @@ class MultiApiRouterPlugin(Star):
             "id", "name", "api_type", "api_base", "api_key", "model",
             "supports_tools", "supports_text", "supports_image", "supports_audio",
             "enable_thinking", "reasoning_effort", "extra_body",
-        }
+        } | router_pool.SYSTEM_PROMPT_FIELDS
+        if router_pool.SYSTEM_PROMPT_FIELDS.intersection(payload):
+            if (error := self._prompt_dashboard_error("save")) is not None:
+                return error
         unknown = set(payload) - allowed
         if unknown:
             return error_response(f"包含不支持的字段: {sorted(unknown)}", status_code=400)
@@ -4851,7 +4970,7 @@ class MultiApiRouterPlugin(Star):
             raw["route_enabled"] = route_flag
             if node is not None:
                 raw["priority"] = existing.get("priority")
-            capability_update = None
+            node_update = {}
             if any(field in raw for field in CAPABILITY_CONFIG_FIELDS.values()):
                 api_type = str(raw.get("api_type") or "chat").strip().lower()
                 if node is not None and node.get("api_type") == api_type:
@@ -4867,25 +4986,33 @@ class MultiApiRouterPlugin(Star):
                 ):
                     raise ValueError("聊天兼容 API 至少需要勾选文字、图像或音频之一")
                 raw.update({field: flags[key] for key, field in CAPABILITY_CONFIG_FIELDS.items()})
-                capability_update = (slot, [key for key in CAPABILITY_KEYS if flags[key]])
+                node_update.update(
+                    capabilities=[key for key in CAPABILITY_KEYS if flags[key]],
+                    capabilities_customized=True,
+                )
             candidate = deepcopy(dict(self.config))
             candidate[f"upstream_{slot}"] = self._coerce_upstream_payload(
                 slot, raw, config=candidate
             )
+            settings = router_pool.validate_node_system_prompt(
+                payload, node or {}, candidate[f"upstream_{slot}"],
+            )
+            if router_pool.SYSTEM_PROMPT_FIELDS.intersection(payload):
+                node_update.update(settings)
             if not self._slot_configured(candidate[f"upstream_{slot}"]):
                 raise ValueError("请填写完整的 API Base、API Key 和模型 ID。")
             if node is not None and not self._slot_configured(existing):
                 references = await self._collect_slot_references()
                 if references is None or references.get(slot):
                     raise ValueError("该编号可能仍被外部引用，暂不能保存为可用 API。")
-            if capability_update is None:
+            if not node_update:
                 await self._commit_upstream_config(candidate, set())
             else:
-                await self._commit_upstream_config(candidate, set(), capability_update=capability_update)
+                await self._commit_upstream_config(candidate, set(), node_update=(slot, node_update))
         except ValueError as exc:
             return error_response(str(exc), status_code=400)
-        except Exception:
-            logger.exception("[MultiApiRouter] 保存公共池 API 失败")
+        except Exception as exc:
+            logger.error("[MultiApiRouter] 保存公共池 API 失败：%s", type(exc).__name__)
             return error_response("保存或生效失败，请查看日志中的回滚结果。", status_code=500)
         return json_response(self._pool_view())
 
@@ -4937,7 +5064,7 @@ class MultiApiRouterPlugin(Star):
             self.router_model = old_model
             if persist:
                 try:
-                    router_pool.save_model(old_model, self._router_model_dir())
+                    router_pool.save_model(old_model, self._router_model_dir(), backup=False)
                 except Exception:
                     pass
             raise
@@ -5767,6 +5894,12 @@ class MultiApiRouterPlugin(Star):
                 candidate[key] = self._coerce_upstream_payload(
                     slot, payload[key], config=candidate,
                 )
+                if slot not in delete_slots:
+                    node = router_pool.find_node(
+                        self._ensure_router_model(), f"api_upstream_{slot}"
+                    )
+                    if node is not None:
+                        router_pool.validate_node_system_prompt({}, node, candidate[key])
             reused_slots = sorted(
                 slot for slot in requested_slots
                 if (slot in delete_slots or not self._slot_configured(
@@ -5862,8 +5995,8 @@ class MultiApiRouterPlugin(Star):
             await self._commit_upstream_config(candidate, delete_slots)
         except ValueError as exc:
             return error_response(str(exc), status_code=400)
-        except Exception:
-            logger.exception("[MultiApiRouter] 保存上游配置失败")
+        except Exception as exc:
+            logger.error("[MultiApiRouter] 保存上游配置失败：%s", type(exc).__name__)
             return error_response("保存或生效失败，请查看日志中的回滚结果。", status_code=500)
 
         return json_response(
@@ -5876,7 +6009,7 @@ class MultiApiRouterPlugin(Star):
 
     async def _commit_upstream_config(
         self, candidate: dict, delete_slots: set[int],
-        *, capability_update: tuple[int, list[str]] | None = None,
+        *, node_update: tuple[int, dict] | None = None,
     ):
         original = deepcopy(dict(self.config))
         health = deepcopy(self._health_results)
@@ -5897,14 +6030,13 @@ class MultiApiRouterPlugin(Star):
                 self._health_results.pop(slot, None)
             if old_model is not None and delete_slots:
                 router_pool.remove_legacy_nodes(self.router_model, delete_slots)
-            if capability_update is not None:
-                slot, capabilities = capability_update
+            if node_update is not None:
+                slot, updates = node_update
                 node = router_pool.find_node(self.router_model, f"api_upstream_{slot}")
                 if node is None:
                     node = router_pool.legacy_node(slot, candidate[f"upstream_{slot}"])
                     self.router_model["nodes"].append(node)
-                node["capabilities"] = capabilities
-                node["capabilities_customized"] = True
+                node.update(updates)
             reloading = True
             await self._reload_router()
         except (Exception, asyncio.CancelledError) as exc:
@@ -5912,15 +6044,15 @@ class MultiApiRouterPlugin(Star):
             self.config.update(original)
             self._health_results.clear()
             self._health_results.update(health)
+            failures = ["下游绑定"] if isinstance(exc, BindingRollbackError) else []
             if old_model is not None:
                 self.router_model = old_model
                 self._migration_report = old_migration
-                if bool(getattr(self, "_model_persist_enabled", False)):
+                if reloading and bool(getattr(self, "_model_persist_enabled", False)):
                     try:
-                        router_pool.save_model(old_model, self._router_model_dir())
+                        router_pool.save_model(old_model, self._router_model_dir(), backup=False)
                     except Exception:
-                        pass
-            failures = ["下游绑定"] if isinstance(exc, BindingRollbackError) else []
+                        failures.append("路由模型落盘")
             if persisted:
                 try:
                     self.config.save_config()

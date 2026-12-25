@@ -1,4 +1,4 @@
-import { createVisibilityPoller, mergeHealthResults } from "./health_refresh.js?v=2.0.3";
+import { createVisibilityPoller, mergeHealthResults } from "./health_refresh.js?v=2.1.0";
 
 const bridge = window.AstrBotPluginView || window.AstrBotPluginPage;
 
@@ -16,6 +16,8 @@ const API_TYPE_LABELS = {
 const CAPABILITY_LABELS = { text: "文字", image: "图像", audio: "音频", tool_use: "工具调用" };
 const CAPABILITY_KEYS = ["text", "image", "audio", "tool_use"];
 const CHAT_COMPATIBLE_TYPES = new Set(["chat", "image_to_text", "multimodal"]);
+const NODE_PROMPT_LIMIT = 20_000;
+const NODE_PROMPT_LIMIT_LABEL = NODE_PROMPT_LIMIT.toLocaleString("zh-CN");
 const CAPABILITY_ICONS = {
   text: '<path d="M4 6h16M4 10h16M4 14h12M4 18h10"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 5"/>',
@@ -108,6 +110,8 @@ function currentTimeLabel(mode, offsetMinutes) {
 let state = { nodes: [], groups: [], stats: {}, hard_cap: {}, migration: {} };
 let editingNode = null;
 let nodeFormRevision = 0;
+let nodePromptLoadState = "ready";
+let nodePromptForcedOff = false;
 let revealedKey = null;
 let healthRevision = 0;
 let editingGroup = null;
@@ -682,6 +686,62 @@ function toggleGroupEditors() {
   validateScheduleUi();
 }
 
+function isCurrentNodeForm(revision) {
+  return revision === nodeFormRevision && nodeDialog.open;
+}
+
+function updateNodePromptCount() {
+  const prompt = $("#node-prompt");
+  let length = 0;
+  for (const character of prompt.value) length += 1;
+  const count = $("#node-prompt-count");
+  const tooLong = length > NODE_PROMPT_LIMIT;
+  count.textContent = `${length.toLocaleString("zh-CN")} / ${NODE_PROMPT_LIMIT_LABEL} 字${tooLong ? "（超过上限）" : ""}`;
+  count.classList.toggle("capability-error", tooLong);
+  prompt.setAttribute("aria-invalid", String(tooLong));
+  return length;
+}
+
+function updateNodePromptUi() {
+  const compatible = CHAT_COMPATIBLE_TYPES.has($("#node-api-type").value);
+  const enabled = $("#node-prompt-enabled");
+  if (!compatible) {
+    // A type change must also turn off an enabled value from a pending read.
+    enabled.checked = false;
+    nodePromptForcedOff = true;
+  }
+  const editable = compatible && nodePromptLoadState === "ready" && !$("#node-save").disabled;
+  $("#node-prompt-field").hidden = !compatible;
+  enabled.disabled = !editable;
+  $("#node-prompt").disabled = !editable;
+  $("#node-prompt-status").textContent = nodePromptLoadState === "failed"
+    ? "读取失败。保存其他设置不会覆盖提示词；重新打开此窗口可重试。"
+    : nodePromptLoadState === "ready" ? "" : "正在读取提示词；此时保存不会覆盖提示词。";
+}
+
+async function loadNodePrompt() {
+  if (nodePromptLoadState !== "unloaded" || !CHAT_COMPATIBLE_TYPES.has($("#node-api-type").value)) return;
+  const revision = nodeFormRevision;
+  const id = editingNode.id;
+  nodePromptLoadState = "loading";
+  try {
+    const data = await bridge.apiGet("pool/node/prompt", { id });
+    if (!isCurrentNodeForm(revision)) return;
+    if (typeof data?.system_prompt_enabled !== "boolean" || typeof data?.system_prompt !== "string") {
+      throw new Error("Invalid node prompt response");
+    }
+    const prompt = $("#node-prompt");
+    prompt.value = data.system_prompt;
+    $("#node-prompt-enabled").checked = data.system_prompt_enabled && !nodePromptForcedOff && Boolean(prompt.value.trim());
+    nodePromptLoadState = "ready";
+    updateNodePromptCount();
+  } catch {
+    if (!isCurrentNodeForm(revision)) return;
+    nodePromptLoadState = "failed";
+  }
+  updateNodePromptUi();
+}
+
 function resetNodeForm(node = null) {
   editingNode = node;
   nodeFormRevision += 1;
@@ -697,6 +757,13 @@ function resetNodeForm(node = null) {
   $("#node-thinking-field").hidden = !CHAT_COMPATIBLE_TYPES.has($("#node-api-type").value);
   $("#node-reasoning").value = node ? node.reasoning_effort || "" : "";
   $("#node-reasoning-field").hidden = !CHAT_COMPATIBLE_TYPES.has($("#node-api-type").value);
+  nodePromptLoadState = node ? "unloaded" : "ready";
+  nodePromptForcedOff = false;
+  $("#node-prompt-enabled").checked = false;
+  $("#node-prompt").value = "";
+  $("#node-save").disabled = false;
+  updateNodePromptCount();
+  updateNodePromptUi();
   $("#node-delete").hidden = !node;
   $("#node-delete").disabled = false;
   $("#node-model").value = node ? node.model || "" : "";
@@ -713,6 +780,12 @@ function resetNodeForm(node = null) {
     ? `Provider ID：${providerId(node)}`
     : "Provider ID：保存后生成 multi_api_router:api_upstream_N";
   resetModelPicker();
+}
+
+function openNodeForm(node = null) {
+  resetNodeForm(node);
+  nodeDialog.showModal();
+  loadNodePrompt();
 }
 
 function setNodeKeyVisible(visible) {
@@ -767,6 +840,8 @@ function applyCapabilitiesForType() {
     $(inputId).checked = Boolean(flags[key]);
   }
   $("#node-capability-error").hidden = true;
+  updateNodePromptUi();
+  loadNodePrompt();
 }
 
 function resetGroupForm(group = null) {
@@ -883,6 +958,9 @@ async function fetchModels() {
 
 async function saveNode(event) {
   event.preventDefault();
+  const saveButton = $("#node-save");
+  if (saveButton.disabled || !nodeDialog.open) return;
+  const revision = nodeFormRevision;
   const apiType = $("#node-api-type").value;
   const payload = {
     name: $("#node-name").value.trim(),
@@ -906,15 +984,37 @@ async function saveNode(event) {
     $("#node-cap-text").focus();
     return;
   }
+  if (nodePromptLoadState === "ready") {
+    const prompt = $("#node-prompt");
+    const compatible = CHAT_COMPATIBLE_TYPES.has(apiType);
+    if (updateNodePromptCount() > NODE_PROMPT_LIMIT) {
+      showToast(compatible
+        ? `节点提示词最多 ${NODE_PROMPT_LIMIT_LABEL} 字。`
+        : `节点提示词超过 ${NODE_PROMPT_LIMIT_LABEL} 字，请切回聊天类 API 修改。`, true);
+      (compatible ? prompt : $("#node-api-type")).focus();
+      return;
+    }
+    payload.system_prompt = prompt.value;
+    payload.system_prompt_enabled = compatible && $("#node-prompt-enabled").checked && Boolean(prompt.value.trim());
+  }
   if (editingNode) payload.id = editingNode.id;
+  saveButton.disabled = true;
+  updateNodePromptUi();
   try {
     await bridge.apiPost("pool/node/save", payload);
-    nodeDialog.close();
+    const current = isCurrentNodeForm(revision);
+    if (current) nodeDialog.close();
     await load();
-    showToast(editingNode ? "API 连接已保存" : "API 已加入公共池；未自动加入任何组");
-    showSaveBar(editingNode ? "API 连接已保存并生效" : "API 已加入公共池并生效");
+    if (!current || nodeDialog.open) return;
+    showToast(payload.id ? "API 连接已保存" : "API 已加入公共池；未自动加入任何组");
+    showSaveBar(payload.id ? "API 连接已保存并生效" : "API 已加入公共池并生效");
   } catch (error) {
-    showToast(error.message || "保存 API 失败", true);
+    if (isCurrentNodeForm(revision)) showToast(error.message || "保存 API 失败", true);
+  } finally {
+    if (isCurrentNodeForm(revision)) {
+      saveButton.disabled = false;
+      updateNodePromptUi();
+    }
   }
 }
 
@@ -1113,8 +1213,7 @@ publicList.addEventListener("click", (event) => {
   const node = state.nodes.find((item) => item.id === nodeId);
   if (!action || !node) return;
   if (action === "edit") {
-    resetNodeForm(node);
-    nodeDialog.showModal();
+    openNodeForm(node);
   } else if (action === "test") {
     testNode(node);
   }
@@ -1235,6 +1334,7 @@ $("#slot-timezone-offset").addEventListener("change", () => {
   validateScheduleUi();
 });
 $("#node-api-type").addEventListener("change", applyCapabilitiesForType);
+$("#node-prompt").addEventListener("input", updateNodePromptCount);
 $(".capability-fieldset").addEventListener("change", () => { $("#node-capability-error").hidden = true; });
 $("#node-fetch-models").addEventListener("click", fetchModels);
 $("#node-model-options").addEventListener("change", (event) => {
@@ -1252,10 +1352,7 @@ $("#node-api-key").addEventListener("input", () => {
   setNodeKeyVisible($("#node-api-key").type === "text");
 });
 $("#node-key-toggle").addEventListener("click", toggleNodeKey);
-$("#new-node-button").addEventListener("click", () => {
-  resetNodeForm();
-  nodeDialog.showModal();
-});
+$("#new-node-button").addEventListener("click", () => openNodeForm());
 $("#new-group-button").addEventListener("click", () => {
   resetGroupForm();
   groupDialog.showModal();
@@ -1271,6 +1368,8 @@ nodeDialog.addEventListener("close", () => {
   revealedKey = null;
   $("#node-api-key").value = "";
   setNodeKeyVisible(false);
+  $("#node-prompt-enabled").checked = false;
+  $("#node-prompt").value = "";
 });
 $("#group-close").addEventListener("click", () => groupDialog.close());
 $("#group-cancel").addEventListener("click", () => groupDialog.close());

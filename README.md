@@ -5,7 +5,7 @@
 # 多 API 模型路由
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-4.29--4.31-50bda3)](https://github.com/AstrBotDevs/AstrBot)
-![Version](https://img.shields.io/badge/Version-2.0.3-e9b949)
+![Version](https://img.shields.io/badge/Version-2.1.0-e9b949)
 [![Stars](https://img.shields.io/github/stars/AKIhunter/astrbot_plugin_multi_api_router?style=flat&color=e9b949)](https://github.com/AKIhunter/astrbot_plugin_multi_api_router/stargazers)
 
 </div>
@@ -21,6 +21,7 @@ LivingEmotion & LivingHello 插件鱼群（QQ 群 991350637），验证：实现
 | 给群聊、摘要等任务准备主备线路 | **标准组** | 按成员顺序尝试，遇到可重试错误先重试，必要时切到组内下一条 API |
 | 白天和夜间用不同模型 | **时段组** | 按星期与时段选 API。命中时尝试一次，失败或未命中时用组内默认 API |
 | 让其他插件直接用某条 API | **公共池散 API** | 只请求这条 API。Router 不限制输入或输出，由调用方和服务商决定 |
+| 让某个聊天模型多遵守一段规则 | **节点提示词** | 默认关闭；开启后附到本次选中节点的系统提示词末尾 |
 
 同一个 API 可以加入多个组，连接和 Key 只维护一份。每个组独立设置超时、重试和预算。新建组的输入上限默认 **300,000 tokens**（估算），输出上限默认 **100,000 tokens**，都可修改。
 
@@ -44,7 +45,7 @@ LivingEmotion & LivingHello 插件鱼群（QQ 群 991350637），验证：实现
 
 | 在哪里配置 | 配什么 |
 | --- | --- |
-| 公共池 | 新建、编辑、测试和删除 API，设置模型、能力与思考强度。可切换卡片或列表，按别名、ID 或模型搜索 |
+| 公共池 | 新建、编辑、测试和删除 API，设置模型、能力、思考强度与节点提示词。可切换卡片或列表，按别名、ID 或模型搜索 |
 | 标准组 | 选择和排序成员，按组设置超时、重试与预算 |
 | 时段组 | 选择时区、生效星期、时段和默认 API。新建时默认勾选七天 |
 
@@ -71,6 +72,7 @@ LivingEmotion & LivingHello 插件鱼群（QQ 群 991350637），验证：实现
 
 - **API 已保存，为什么默认路由没用它？** 新增 API 不会自动进组。请在组池选中要使用的 API，保存组配置。
 - **为什么生图或 Embedding API 不在聊天 Provider 选择器里？** 公共池可以保存并测试这些接口；只有聊天、图转文和多模态类型可注册为聊天 Provider。
+- **节点提示词什么时候生效？** 在 **公共池 → 编辑 API → 节点提示词** 保存草稿并勾选启用，最多 20,000 个字符。组内切换时只用接手节点自己的提示词。详见[使用手册](docs/router-guide.md#节点提示词)。
 - **为什么图标是绿色，接口仍然报错？** 图标展示配置里声明的能力。可点 **测试 API** 查看接口结果，再检查模型、Key 和上游限制。
 - **时段跨午夜时，星期怎么算？** 按组时区里的当前日期算。例如仅勾选周五，周五 `22:00–08:00` 会命中到午夜，周六凌晨走默认 API。
 
@@ -95,4 +97,4 @@ LivingEmotion & LivingHello 插件鱼群（QQ 群 991350637），验证：实现
 
 ## 📜 更新日志
 
-**2.0.3** 公共池散节点新增思考强度设置，默认留空时不改变请求。[查看完整更新日志](CHANGELOG.md)。
+**2.1.0** 聊天兼容节点支持保存和按需启用专属提示词，现有节点默认关闭。[查看完整更新日志](CHANGELOG.md)。
