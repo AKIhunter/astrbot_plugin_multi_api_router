@@ -9,8 +9,8 @@ Key 引用、模型、能力）放在 ``nodes``；超时、重试、降级、预
 from __future__ import annotations
 
 import json
-import os
 import re
+import tempfile
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -64,6 +64,8 @@ API_TYPE_CAPABILITIES = {
 }
 CAPABILITY_EDITABLE_TYPES = {"multimodal"}
 REASONING_EFFORT_VALUES = ("low", "medium", "high")
+SYSTEM_PROMPT_FIELDS = frozenset({"system_prompt_enabled", "system_prompt"})
+SYSTEM_PROMPT_MAX_LENGTH = 20_000
 DEFAULT_MULTIMODAL_CAPABILITIES = {
     "text": True,
     "image": True,
@@ -247,6 +249,67 @@ def _parse_extra_body(raw: Mapping) -> dict:
     return dict(extra) if isinstance(extra, dict) else {}
 
 
+def _valid_prompt_unicode(text: str) -> bool:
+    # JSON can decode lone surrogate escapes that cannot be persisted as UTF-8.
+    return not any("\ud800" <= char <= "\udfff" for char in text)
+
+
+def node_system_prompt(node: Mapping) -> dict:
+    """Normalize private node settings, failing closed on incompatible data."""
+    text = node.get("system_prompt")
+    api_type = node.get("api_type")
+    if (
+        not isinstance(text, str)
+        or len(text) > SYSTEM_PROMPT_MAX_LENGTH
+        or not text.strip()
+        or not _valid_prompt_unicode(text)
+    ):
+        text = ""
+    return {
+        "system_prompt_enabled": (
+            node.get("system_prompt_enabled") is True
+            and bool(text)
+            and isinstance(api_type, str)
+            and api_type in CHAT_COMPATIBLE_TYPES
+            and "messages" not in _parse_extra_body(node)
+        ),
+        "system_prompt": text,
+    }
+
+
+def validate_node_system_prompt(
+    payload: Mapping, previous: Mapping, upstream: Mapping,
+) -> dict:
+    """Merge only submitted fields and validate against the resulting upstream."""
+    if "system_prompt_enabled" in payload and not isinstance(
+        payload["system_prompt_enabled"], bool
+    ):
+        raise ValueError("节点提示词开关必须是布尔值")
+    if "system_prompt" in payload:
+        text = payload["system_prompt"]
+        if not isinstance(text, str):
+            raise ValueError("节点提示词必须是字符串")
+        if len(text) > SYSTEM_PROMPT_MAX_LENGTH:
+            raise ValueError(f"节点提示词最多 {SYSTEM_PROMPT_MAX_LENGTH} 个 Unicode 字符")
+        if not _valid_prompt_unicode(text):
+            raise ValueError("节点提示词必须是有效的 Unicode 文本")
+    settings = node_system_prompt(previous)
+    settings.update({key: payload[key] for key in SYSTEM_PROMPT_FIELDS if key in payload})
+    prospective = {
+        **settings,
+        "api_type": upstream.get("api_type"),
+        "extra_body": upstream.get("extra_body"),
+    }
+    if (
+        settings["system_prompt_enabled"]
+        and settings["system_prompt"].strip()
+        and prospective["api_type"] in CHAT_COMPATIBLE_TYPES
+        and "messages" in _parse_extra_body(upstream)
+    ):
+        raise ValueError("节点提示词注入与自定义请求参数 messages 不能同时使用")
+    return node_system_prompt(prospective)
+
+
 def _legacy_priority(raw: Mapping, slot: int) -> int:
     return _bounded_int(raw.get("priority"), slot * 10, -10000, 10000)
 
@@ -276,6 +339,8 @@ def legacy_node(slot: int, raw: Mapping) -> dict:
         "extra_body": extra_body,
         "enable_thinking": enable_thinking,
         "reasoning_effort": reasoning_effort,
+        "system_prompt_enabled": False,
+        "system_prompt": "",
     }
 
 
@@ -520,6 +585,10 @@ def migrate_legacy_config(
             if not existing.get("capabilities_customized"):
                 existing["capabilities"] = node["capabilities"]
 
+    # Prompt fields belong to the private model, never to legacy plugin config slots.
+    for node in model["nodes"]:
+        node.update(node_system_prompt(node))
+
     current_default = default_group(model)
     if current_default is None:
         used_numbers = {
@@ -606,10 +675,17 @@ def migrate_legacy_config(
 
 def _write_private_file(path: Path, payload: str, mode: int = 0o600) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(payload, encoding="utf-8")
-    os.chmod(tmp, mode)
-    tmp.replace(path)
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=path.parent, delete=False,
+    ) as handle:
+        tmp = Path(handle.name)
+        try:
+            handle.write(payload)
+            handle.close()
+            tmp.chmod(mode)
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
     return path
 
 
@@ -652,13 +728,13 @@ def load_model(data_dir: str | Path) -> dict | None:
     return payload
 
 
-def save_model(model: Mapping, data_dir: str | Path) -> Path:
+def save_model(model: Mapping, data_dir: str | Path, *, backup: bool = True) -> Path:
     """原子写入模型；已有文件先滚动备份到 router_model.json.bak。"""
     path = model_path(data_dir)
-    if path.exists():
+    if backup and path.exists():
         try:
-            backup = path.with_suffix(path.suffix + ".bak")
-            _write_private_file(backup, path.read_text(encoding="utf-8"))
+            backup_path = path.with_suffix(path.suffix + ".bak")
+            _write_private_file(backup_path, path.read_text(encoding="utf-8"))
         except OSError:
             pass
     payload = json.dumps(model, ensure_ascii=False, indent=2, default=str)

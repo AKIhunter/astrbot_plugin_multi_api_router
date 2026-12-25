@@ -2,7 +2,7 @@ name: astrbot_plugin_multi_api_router
 display_name: 多 API 模型路由
 short_desc: 集中管理 OpenAI 兼容 API，按优先级或时段为 AstrBot 分配模型。
 desc: >-
-  在公共池维护 API 连接、模型和能力，同一个 API 可以加入多个路由组。
+  在公共池维护 API 连接、模型、能力和可选节点提示词，同一个 API 可以加入多个路由组。
   标准组按优先级重试和切换；时段组按星期与时间选 API，
   未命中时使用组内默认 API。也可把单个 API 直接交给其他插件调用。
   从旧版升级时自动迁移 API 与默认组，保留已有的 Provider ID。
@@ -10,7 +10,7 @@ help: >-
   前往「插件页面 → 多 API 模型路由」，
   保存 API 后按需加入路由组，再在 AstrBot 或其他插件里选择对应 Provider。
   指令：/模型路由状态、/模型路由检测、/模型路由绑定预览、/模型路由恢复绑定。
-version: 2.0.3
+version: 2.1.0
 author: AKIhunter
 repo: https://github.com/AKIhunter/astrbot_plugin_multi_api_router
 astrbot_version: ">=4.29.0,<4.32"
