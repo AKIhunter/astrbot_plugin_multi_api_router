@@ -8,6 +8,10 @@ import unittest
 from copy import deepcopy
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
+from urllib.parse import urlencode
+
+from astrbot.api.web import PluginRequest, bind_request_context
+from starlette.requests import Request
 
 import main as router_module
 import router_pool
@@ -44,6 +48,7 @@ class PoolApiTests(unittest.IsolatedAsyncioTestCase):
         plugin.router_model = self.model
         plugin._migration_report = {}
         plugin._health_results = {}
+        plugin._health_inflight = set()
         plugin._model_persist_enabled = True
         plugin._router_data_dir = self.root
         plugin.router = types.SimpleNamespace(
@@ -53,7 +58,7 @@ class PoolApiTests(unittest.IsolatedAsyncioTestCase):
         plugin._collect_slot_references = AsyncMock(return_value={})
         self.plugin = plugin
         self.enterContext(patch.object(
-            router_module, "json_response", side_effect=lambda data: {"ok": data}
+            router_module, "json_response", side_effect=lambda data, **_: {"ok": data}
         ))
         self.enterContext(patch.object(
             router_module, "error_response",
@@ -67,6 +72,299 @@ class PoolApiTests(unittest.IsolatedAsyncioTestCase):
             router_module.request, "json", new=AsyncMock(return_value=payload)
         ):
             return await method()
+
+    async def call_prompt_bridge(
+        self, *, payload=None, node_id="api_upstream_1", username="fixture-admin",
+        prefix="/api/v1/plugins/extensions",
+    ):
+        endpoint = "prompt" if payload is None else "save"
+        path = f"{prefix}/{router_module.PLUGIN_NAME}/pool/node/{endpoint}"
+        host_request = Request({
+            "type": "http",
+            "method": "GET" if payload is None else "POST",
+            "path": path,
+            "query_string": urlencode({"id": node_id}).encode(),
+            "headers": [],
+        })
+        web_request = PluginRequest(host_request, username=username)
+        with bind_request_context(web_request):
+            if payload is None:
+                return await self.plugin.api_pool_node_prompt()
+            return await self.call(self.plugin.api_pool_node_save, payload)
+
+    def prepare_prompt_save(self):
+        config_path = self.root / "legacy_config.json"
+
+        class Config(dict):
+            schema = {}
+
+            def save_config(self):
+                config_path.write_text(json.dumps(self), encoding="utf-8")
+
+        self.plugin.config = Config(self.plugin.config)
+        self.plugin.router = None
+        self.plugin._reload_router = AsyncMock(side_effect=self.plugin._refresh_router_model)
+        raw = self.plugin.config["upstream_1"]
+        return {
+            "id": "api_upstream_1",
+            **{key: raw[key] for key in ("name", "api_type", "api_base", "model")},
+        }, config_path
+
+    async def test_prompt_access_is_limited_to_authenticated_dashboard_routes(self):
+        base, _ = self.prepare_prompt_save()
+        for username, prefix, status in (
+            (None, "/api/plug", 401),
+            ("api_key:test", "/api/v1/plugins/extensions", 403),
+            ("fixture-admin", "/other", 403),
+        ):
+            with self.subTest(username=username, prefix=prefix):
+                kwargs = {"username": username, "prefix": prefix}
+                self.assertEqual((await self.call_prompt_bridge(**kwargs))["status"], status)
+                result = await self.call_prompt_bridge(
+                    payload={**base, "system_prompt": "blocked-draft"}, **kwargs
+                )
+                self.assertEqual(result["status"], status)
+                self.assertNotIn("blocked-draft", str(result))
+        self.plugin._reload_router.assert_not_awaited()
+        self.assertEqual((await self.call_prompt_bridge(node_id=""))["status"], 400)
+        missing = await self.call_prompt_bridge(node_id="missing + / ?")
+        self.assertEqual(missing["status"], 404)
+        for prefix in ("/api/plug", "/api/v1/plugins/extensions"):
+            result = await self.call_prompt_bridge(prefix=prefix)
+            self.assertEqual(result["ok"], {
+                "system_prompt_enabled": False, "system_prompt": "",
+            })
+            self.assertEqual(
+                router_module.json_response.call_args.kwargs["headers"],
+                {"Cache-Control": "no-store"},
+            )
+
+    async def test_prompt_roundtrip_omissions_type_changes_and_clear(self):
+        base, config_path = self.prepare_prompt_save()
+        draft = "  private draft\n second line  "
+        saved = await self.call_prompt_bridge(
+            payload={**base, "system_prompt": draft, "system_prompt_enabled": True}
+        )
+        self.assertIs(saved["ok"]["nodes"][0]["system_prompt_enabled"], True)
+        self.assertNotIn("system_prompt", saved["ok"]["nodes"][0])
+        self.assertNotIn("private draft", str(saved))
+        self.assertNotIn("system_prompt", config_path.read_text(encoding="utf-8"))
+        restart = object.__new__(router_module.MultiApiRouterPlugin)
+        restart.config = json.loads(config_path.read_text(encoding="utf-8"))
+        restart._router_data_dir = self.root
+        restart._prepare_router_model()
+        self.assertEqual(router_pool.node_system_prompt(restart.router_model["nodes"][0]), {
+            "system_prompt_enabled": True, "system_prompt": draft,
+        })
+
+        legacy = {key: value for key, value in base.items() if key != "id"}
+        await self.call(self.plugin.api_save_upstreams, {"upstream_1": legacy})
+        await self.call(self.plugin.api_pool_node_save, base)
+        self.assertEqual((await self.call_prompt_bridge())["ok"], {
+            "system_prompt_enabled": True, "system_prompt": draft,
+        })
+
+        disabled = await self.call_prompt_bridge(
+            payload={**base, "system_prompt_enabled": False}
+        )
+        self.assertIs(disabled["ok"]["nodes"][0]["system_prompt_enabled"], False)
+        self.assertEqual((await self.call_prompt_bridge())["ok"]["system_prompt"], draft)
+        await self.call_prompt_bridge(payload={**base, "system_prompt_enabled": True})
+        await self.call(self.plugin.api_pool_node_save, {**base, "api_type": "embedding"})
+        self.assertEqual((await self.call_prompt_bridge())["ok"], {
+            "system_prompt_enabled": False, "system_prompt": draft,
+        })
+        await self.call(self.plugin.api_pool_node_save, base)
+        self.assertEqual((await self.call_prompt_bridge())["ok"], {
+            "system_prompt_enabled": False, "system_prompt": draft,
+        })
+        blank = await self.call_prompt_bridge(payload={
+            **base, "system_prompt": " \t\n\u3000", "system_prompt_enabled": True,
+        })
+        self.assertIs(blank["ok"]["nodes"][0]["system_prompt_enabled"], False)
+        self.assertEqual((await self.call_prompt_bridge())["ok"], {
+            "system_prompt_enabled": False, "system_prompt": "",
+        })
+
+    async def test_prompt_unicode_limits_and_messages_conflicts_are_atomic(self):
+        base, config_path = self.prepare_prompt_save()
+        text = "\U0001f600" * 20_000
+        await self.call_prompt_bridge(
+            payload={**base, "system_prompt": text, "system_prompt_enabled": True}
+        )
+        original = config_path.read_bytes()
+        for fields, error_text in (
+            ({"system_prompt_enabled": 1}, "布尔值"),
+            ({"system_prompt_enabled": None}, "布尔值"),
+            ({"system_prompt": ["not-a-string"]}, "字符串"),
+            ({"system_prompt": None}, "字符串"),
+            ({"system_prompt": text + "x"}, "20000"),
+            ({"system_prompt": "\ud800"}, "Unicode"),
+            ({"extra_body": {"messages": []}}, "messages"),
+            ({"extra_body": '{"messages":null}'}, "messages"),
+        ):
+            with self.subTest(error_text=error_text):
+                result = await self.call_prompt_bridge(payload={**base, **fields})
+                self.assertEqual(result["status"], 400)
+                self.assertIn(error_text, result["error"])
+                self.assertNotIn(text, result["error"])
+                self.assertEqual(config_path.read_bytes(), original)
+        self.assertEqual((await self.call_prompt_bridge())["ok"]["system_prompt"], text)
+        legacy = {key: value for key, value in base.items() if key != "id"}
+        result = await self.call(self.plugin.api_save_upstreams, {
+            "upstream_1": {**legacy, "extra_body": {"messages": []}},
+        })
+        self.assertEqual(result["status"], 400)
+        self.assertEqual(config_path.read_bytes(), original)
+
+        disabled = await self.call_prompt_bridge(payload={
+            **base, "system_prompt_enabled": False, "extra_body": {"messages": []},
+        })
+        self.assertIs(disabled["ok"]["nodes"][0]["system_prompt_enabled"], False)
+        blocked = await self.call_prompt_bridge(payload={**base, "system_prompt_enabled": True})
+        self.assertIn("messages", blocked["error"])
+
+    async def test_prompt_reloads_by_node_id_and_rolls_back_without_leaking_failed_text(self):
+        base, config_path = self.prepare_prompt_save()
+        await self.call_prompt_bridge(payload={**base, "system_prompt": "original-draft"})
+        new = {key: value for key, value in base.items() if key != "id"}
+        await self.call_prompt_bridge(payload={
+            **new, "api_key": "another-test-key", "system_prompt": "same-model-other-draft",
+        })
+        self.assertEqual(
+            (await self.call_prompt_bridge(node_id="api_upstream_2"))["ok"]["system_prompt"],
+            "same-model-other-draft",
+        )
+        model_path = router_pool.model_path(self.root)
+        original = config_path.read_bytes(), model_path.read_bytes()
+
+        async def reject_after_model_write():
+            self.plugin._refresh_router_model()
+            raise ValueError("failed-private-text")
+
+        self.plugin._reload_router.side_effect = reject_after_model_write
+        with patch.object(router_module.logger, "error") as log_error:
+            failed = await self.call_prompt_bridge(payload={
+                **base, "name": "not-committed", "system_prompt": "failed-private-text",
+            })
+            self.assertEqual(failed["status"], 500)
+            self.assertNotIn("failed-private-text", str(failed))
+            self.assertNotIn("failed-private-text", str(log_error.call_args_list))
+        self.assertEqual((config_path.read_bytes(), model_path.read_bytes()), original)
+        backup = model_path.with_suffix(".json.bak").read_text(encoding="utf-8")
+        self.assertNotIn("failed-private-text", backup)
+        self.assertEqual((await self.call_prompt_bridge())["ok"]["system_prompt"], "original-draft")
+
+    async def test_host_dashboard_prompt_and_scoped_config_access(self):
+        import jwt
+        from astrbot.api import web
+        from astrbot.dashboard.api import plugins
+        from astrbot.dashboard.responses import ApiError
+        from astrbot.dashboard.services import config_service
+        from fastapi import FastAPI
+        from httpx import ASGITransport, AsyncClient
+        from starlette.responses import JSONResponse
+
+        base, _ = self.prepare_prompt_save()
+        plugin = self.plugin
+        routes = []
+        plugin.context = types.SimpleNamespace(register_web_api=lambda *args: routes.append(args))
+        plugin._register_web_apis()
+        core = types.SimpleNamespace(
+            astrbot_config={},
+            star_context=types.SimpleNamespace(registered_web_apis=routes),
+        )
+        app = FastAPI()
+        app.include_router(plugins.router, prefix="/api/v1")
+        app.include_router(plugins.legacy_router)
+        app.state.core_lifecycle = core
+        app.state.services = types.SimpleNamespace(
+            config_display=config_service.ConfigDisplayService(core),
+        )
+        app.state.jwt_secret = "isolated-dashboard-fixture-secret"
+        app.state.db = types.SimpleNamespace(
+            get_active_api_key_by_hash=AsyncMock(return_value=types.SimpleNamespace(
+                scopes=["*"], key_id="fixture-key",
+            )),
+            touch_api_key=AsyncMock(),
+        )
+
+        @app.exception_handler(ApiError)
+        async def api_error(_request, exc):
+            return JSONResponse({"message": exc.message}, status_code=exc.status_code)
+
+        metadata = types.SimpleNamespace(
+            name=router_module.PLUGIN_NAME, config=plugin.config, i18n={},
+        )
+        token = jwt.encode({"username": "fixture-admin"}, app.state.jwt_secret, algorithm="HS256")
+        dashboard = {"Authorization": f"Bearer {token}"}
+        scoped_key = {"Authorization": "ApiKey fixture-key"}
+        extension = f"/api/v1/plugins/extensions/{router_module.PLUGIN_NAME}"
+        legacy = f"/api/plug/{router_module.PLUGIN_NAME}"
+        prompt_url = f"{extension}/pool/node/prompt"
+        save_url = f"{extension}/pool/node/save"
+        draft = {"system_prompt_enabled": True, "system_prompt": "dashboard-only-text"}
+        query = {"id": base["id"]}
+
+        with (
+            patch.object(router_module, "json_response", web.json_response),
+            patch.object(router_module, "error_response", web.error_response),
+            patch.object(config_service, "star_registry", [metadata]),
+        ):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                self.assertEqual((await client.get(prompt_url, params=query)).status_code, 401)
+                saved = await client.post(save_url, json={**base, **draft}, headers=dashboard)
+                self.assertEqual(saved.status_code, 200, saved.text)
+                self.assertNotIn(draft["system_prompt"], saved.text)
+                self.assertEqual((await client.get(
+                    prompt_url, params=query, headers=scoped_key,
+                )).status_code, 403)
+                self.assertEqual((await client.post(
+                    save_url, json={**base, "system_prompt": "must-not-save"}, headers=scoped_key,
+                )).status_code, 403)
+                for path in (prompt_url, f"{legacy}/pool/node/prompt"):
+                    read = await client.get(path, params=query, headers=dashboard)
+                    self.assertEqual(read.json(), draft)
+                    self.assertEqual(read.headers["cache-control"], "no-store")
+                for path in (
+                    f"/api/v1/plugins/{router_module.PLUGIN_NAME}/config",
+                    f"{extension}/upstreams/config",
+                    f"{extension}/upstreams",
+                    f"{extension}/pool",
+                    f"{extension}/pool/health",
+                ):
+                    public = await client.get(path, headers=scoped_key)
+                    self.assertEqual(public.status_code, 200, public.text)
+                    self.assertNotIn('"system_prompt"', public.text)
+                    self.assertNotIn(draft["system_prompt"], public.text)
+
+    async def test_provider_catalog_does_not_serialize_private_model_snapshot(self):
+        base, _ = self.prepare_prompt_save()
+        draft = "private-provider-snapshot"
+        await self.call_prompt_bridge(payload={
+            **base, "system_prompt": draft, "system_prompt_enabled": True,
+        })
+        plugin = self.plugin
+        manager = types.SimpleNamespace(
+            inst_map={}, provider_insts=[], providers_config=[], provider_sources_config=[],
+        )
+        plugin.context = types.SimpleNamespace(
+            provider_manager=manager, register_provider=manager.provider_insts.append,
+        )
+        plugin._router_instances = []
+        plugin._public_provider_configs = []
+        await router_module.MultiApiRouterPlugin._install_router_providers(plugin)
+        for inst in plugin._router_instances:
+            self.addAsyncCleanup(plugin._close_router_instance, inst)
+        self.assertTrue(manager.provider_insts)
+        view = json.dumps([
+            manager.providers_config, manager.provider_sources_config,
+            plugin._public_provider_configs,
+            [inst.provider_config for inst in manager.inst_map.values()],
+        ])
+        self.assertNotIn("system_prompt", view)
+        self.assertNotIn(draft, view)
+        self.assertEqual(plugin.router.router_model["nodes"][0]["system_prompt"], draft)
 
     async def test_prepare_router_model_writes_backup_and_model(self):
         plugin = object.__new__(router_module.MultiApiRouterPlugin)
